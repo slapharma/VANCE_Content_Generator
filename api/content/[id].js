@@ -3,6 +3,7 @@ import { getCurrentUser, requireRole } from '../../lib/auth.js';
 import { logEvent, snapshotBody } from '../../lib/article-history.js';
 import { withErrorBoundary } from '../../lib/api.js';
 import { markStockUsed, heroAsStockPhoto } from '../../lib/social/stock-ledger.js';
+import { SOURCE_KEY } from '../../lib/factcheck/source.js';
 
 // Note: 'rejected' is intentionally absent from in_review's allowed targets.
 // Reviewers' "Request Changes" feedback is stored as comments on the article but
@@ -112,6 +113,8 @@ export async function handler(req, res, { store = kv, currentUser = getCurrentUs
     const guard = requireRole(await currentUser(req).catch(() => null), 'admin');
     if (!guard.ok) return res.status(guard.status).json({ error: guard.error });
     await store.del(`content:${id}`);
+    // The source packet goes with the item. A soft delete (status 'trash') keeps it.
+    await store.del(SOURCE_KEY(id));
     const ids = await store.lrange('content:index', 0, -1);
     await store.del('content:index');
     const remaining = ids.filter(i => i !== id);

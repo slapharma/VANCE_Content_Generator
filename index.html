@@ -6417,6 +6417,12 @@ let currentFile     = null;
 // creation time so reviewers see it in the email and the review page.
 let currentSourceLabel = null;
 let currentSourceUrl   = null;
+// Source packet of the article generateReview() just made. Sent with the save so a later
+// fact check can read what the article was written from. Cleared when another article is loaded.
+let generatedSource = null;
+function manualSourcePacket() {
+  return generatedSource || { kind: 'none', reason: 'no_source_text' };
+}
 let isGenerating    = false;
 let promptCollapsed = false;
 let activePromptId  = null;
@@ -6557,6 +6563,7 @@ function switchCategory(catId) {
 
   // Reset generation state
   rawArticleText = '';
+  generatedSource = null;
   extractedText  = '';
   currentFile    = null;
   heroImageUrl   = null;
@@ -14314,6 +14321,11 @@ async function generateReview() {
       showProgress(true, 25, 'Sending request...');
       const result = await attemptGeneration(model, systemPrompt, sourceText);
       rawArticleText = sanitizeGeneratedMarkdown(result.text);
+      // The exact text the model was given (attemptGeneration cuts it at 60000 characters).
+      const sentSource = (sourceText || '').length > 60000 ? sourceText.substring(0, 60000) : sourceText;
+      generatedSource = sentSource && sentSource.trim()
+        ? { kind: 'manual', rawText: sentSource, title: currentSourceLabel || null, url: currentSourceUrl || null }
+        : { kind: 'none', reason: 'no_source_text' };
       document.getElementById('articleContent').innerHTML = formatArticleHTML(rawArticleText);
       document.getElementById('wordCount').textContent = countBodyProse(rawArticleText).toLocaleString() + ' words';
       const badge = document.getElementById('modelUsedBadge');
@@ -14626,6 +14638,7 @@ async function saveReviewToArchive() {
       ...(typeof currentSourceLabel !== 'undefined' && currentSourceLabel ? { sourceDocName: currentSourceLabel } : {}),
       ...(typeof currentSourceUrl !== 'undefined' && currentSourceUrl ? { sourceDocUrl: currentSourceUrl } : {}),
       ...(promptName ? { promptName } : {}),
+      source: manualSourcePacket(),
     });
   } catch (_) { /* KV create failed — fall through to GitHub-only save */ }
   if (created) {
@@ -14742,6 +14755,7 @@ async function viewArticleFromPipeline(itemId) {
 
   const text = item.body || item.content || item.text || '';
   rawArticleText = text;
+  generatedSource = null;
   // Clear residual alerts from prior article views (e.g. "Published to WordPress!")
   if (typeof hideAlert === 'function') hideAlert('generateAlert');
   // Title display
@@ -15731,6 +15745,7 @@ async function queueCurrentForPublishing() {
       n = (n || '').trim();
       return n ? { promptName: n } : {};
     })(),
+    source: manualSourcePacket(),
   });
   if (created) {
     currentContentId = created.id;
@@ -22544,6 +22559,7 @@ async function viewTrashedArticle(id, type, catId) {
     } catch(e) {}
     if (!item) return;
     rawArticleText = item.body || '';
+    generatedSource = null;
     document.getElementById('articleContent').innerHTML = formatArticleHTML(rawArticleText);
     document.getElementById('articleOutput').classList.add('visible');
     document.getElementById('emptyState').style.display = 'none';
@@ -22554,6 +22570,7 @@ async function viewTrashedArticle(id, type, catId) {
     const r = cat.reviews.find(x => x.id === id);
     if (!r) return;
     rawArticleText = r.text;
+    generatedSource = null;
     document.getElementById('articleContent').innerHTML = formatArticleHTML(r.text);
     document.getElementById('articleOutput').classList.add('visible');
     document.getElementById('emptyState').style.display = 'none';

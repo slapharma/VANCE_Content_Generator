@@ -4,6 +4,7 @@ import { getCurrentUser, requireRole } from '../../lib/auth.js';
 import { countBodyWords } from '../../lib/word-count.js';
 import { withErrorBoundary } from '../../lib/api.js';
 import { markStockUsed, heroAsStockPhoto } from '../../lib/social/stock-ledger.js';
+import { normaliseSourcePacket, saveSourcePacket } from '../../lib/factcheck/source.js';
 
 // ── Pure helpers (exported for testing) ─────────────────────────────────────
 
@@ -479,6 +480,17 @@ async function handler(req, res) {
     const item = buildContentItem(req.body);
     await kv.set(`content:${item.id}`, item);
     await kv.lpush('content:index', item.id);
+    // The source packet is kept under its own key, never inside the item (buildContentItem
+    // drops `source`). The key uses the id made above, so a client cannot pick it. A packet
+    // that fails to save must not fail the create: the fact-check gate fails closed on a
+    // missing packet.
+    try {
+      const packet = normaliseSourcePacket(req.body.source)
+        ?? normaliseSourcePacket({ kind: 'none', reason: 'not_supplied' });
+      await saveSourcePacket(item.id, packet);
+    } catch (err) {
+      console.warn(`[factcheck] source packet not saved for ${item.id}: ${err.message}`);
+    }
     // A stock hero is spent the moment it lands on a saved article, so the picker
     // never offers it again. Marking here rather than on click is deliberate:
     // clicking through five thumbnails must not burn the four that were rejected.
