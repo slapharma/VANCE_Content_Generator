@@ -113,3 +113,22 @@ test('control: GET is not gated', async () => {
   await handler({ method: 'GET', query: { id: 'c1' }, headers: {} }, res, { store, currentUser: anon });
   assert.equal(out.body.title, 'Live article');
 });
+
+// ── Source packet lifecycle ─────────────────────────────────────────────────
+
+test('an admin DELETE also deletes the source packet under factcheck:source:<id>', async () => {
+  const store = mockStore(ITEM);
+  const { res, out } = mockRes();
+  await handler({ method: 'DELETE', query: { id: 'c1' }, headers: {} }, res, { store, currentUser: admin });
+  assert.equal(out.code, 204);
+  assert.ok(store.writes.some(w => w[0] === 'del' && w[1] === 'factcheck:source:c1'), JSON.stringify(store.writes));
+});
+
+test('a soft delete (move to trash) does not delete anything, so the source packet is kept', async () => {
+  const store = mockStore(ITEM);
+  const { res, out } = mockRes();
+  await handler({ method: 'PUT', query: { id: 'c1' }, headers: {}, body: { status: 'trash' } },
+                res, { store, currentUser: editor });
+  assert.notEqual(out.code, 401);
+  assert.deepEqual(store.writes.filter(w => w[0] === 'del'), [], 'a trash transition must not call kv.del');
+});
