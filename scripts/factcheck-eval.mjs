@@ -20,6 +20,19 @@
 // defect classes 1, 4, 6 and 7 are compared.
 // --timeout sets the verifier timeout (default 90000 here, so slow answers are measured, not cut).
 // --only <id8> runs one fixture.
+//
+// HERO MODE (Phase 3): add --hero to check the golden hero images (manifest "heroes") instead of
+// the articles. It uses checkHero from lib/factcheck/hero.js with the vision model
+// (env FACTCHECK_VISION_MODEL, or --model <slug>). --only <name> runs one image, by file name
+// without the extension (for example bad_text_brand). The offline pattern is the same:
+//   --hero --dump-prompts <dir>  writes <dir>/<name>.hero.prompt.txt for each image and makes no
+//                                call. A human or another model looks at heroes/<name>.jpg and
+//                                answers the prompt. The prompt holds no article text.
+//   --hero --answers <dir>       reads <dir>/<name>.hero.answer.json and makes no call. The answer
+//                                is the JSON object the prompt asks for.
+// The table shows expected and got (pass, fail or not_checked) and the defect numbers found.
+// Exit code 1 when a result differs from the manifest, or a bad image misses its defect number.
+// --only <id8> applies to articles; in hero mode it names an image.
 // No article text and no source text is printed unless --show is given. No environment value is printed.
 
 import fs from 'node:fs';
@@ -28,6 +41,8 @@ import { parsePubmedArticle, fetchPmcFullText } from '../lib/sources/pubmed-reco
 import { runFactCheck } from '../lib/factcheck/gate.js';
 import { makeVerifier, pickVerifierModel } from '../lib/factcheck/verifier.js';
 import { checkableSentences } from '../lib/factcheck/sentences.js';
+import { checkHero } from '../lib/factcheck/hero.js';
+import { makeVisionVerifier, pickVisionModel } from '../lib/factcheck/vision.js';
 
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
@@ -90,7 +105,7 @@ async function buildPacket(fixture) {
 
 const manifest = JSON.parse(readText('manifest.json')).articles;
 const fixtures = only ? manifest.filter(f => String(f.id8) === only) : manifest;
-if (only && fixtures.length === 0) {
+if (only && fixtures.length === 0 && !flag('hero')) {
   console.error(`No fixture with id8 "${only}" in the manifest.`);
   process.exit(2);
 }
@@ -110,6 +125,57 @@ for (const [name, value] of [['dump-prompts', dumpDir], ['answers', answersDir]]
   }
 }
 const SAFE_NAME = /^[A-Za-z0-9_-]+$/;
+
+if (flag('hero')) {
+  const heroes = JSON.parse(readText('manifest.json')).heroes || [];
+  const nameOf = h => path.basename(h.file, path.extname(h.file));
+  const chosen = only ? heroes.filter(h => nameOf(h) === only) : heroes;
+  if (chosen.length === 0) {
+    console.error(only ? `No hero image named "${only}" in the manifest.` : 'The manifest has no heroes.');
+    process.exit(2);
+  }
+  const visionModel = pickVisionModel(arg('model') ? { FACTCHECK_VISION_MODEL: arg('model') } : process.env);
+  const offline = Boolean(dumpDir || answersDir);
+  let current = '';
+  const heroVerify = offline
+    ? async prompt => {
+        if (dumpDir) {
+          fs.mkdirSync(dumpDir, { recursive: true });
+          fs.writeFileSync(path.join(dumpDir, `${current}.hero.prompt.txt`), prompt, 'utf8');
+          throw new Error('prompt written to a file, no model call');
+        }
+        return fs.readFileSync(path.join(answersDir, `${current}.hero.answer.json`), 'utf8');
+      }
+    : makeVisionVerifier({ model: visionModel, timeoutMs });
+  const heroRows = [];
+  for (const h of chosen) {
+    const name = nameOf(h);
+    // The name becomes a file name in the offline modes: letters, digits, "_" and "-" only.
+    if (!SAFE_NAME.test(name)) {
+      console.error('A hero file name in the manifest has a character that is not allowed in a file name.');
+      process.exit(2);
+    }
+    current = name;
+    const result = await checkHero({ image: fs.readFileSync(path.join(dir, h.file)), category: h.category, verifier: heroVerify });
+    const got = result.status === 'not_checked' ? 'not_checked' : result.pass ? 'pass' : 'fail';
+    const wantDefect = h.expected === 'fail' ? h.defect : null;
+    const bad = !dumpDir && (got !== h.expected || (wantDefect != null && !result.failedDefects.includes(wantDefect)));
+    heroRows.push({
+      image: name, category: h.category, expected: h.expected, got,
+      defect: wantDefect ?? '-', found: result.failedDefects.join(',') || '-',
+      note: got === 'not_checked' ? String(result.reason || '').slice(0, 60) : '', bad,
+    });
+  }
+  const heroCols = ['image', 'category', 'expected', 'got', 'defect', 'found', 'note'];
+  const hw = Object.fromEntries(heroCols.map(c => [c, Math.max(c.length, ...heroRows.map(r => String(r[c]).length))]));
+  const hline = r => heroCols.map(c => String(r[c]).padEnd(hw[c])).join('  ');
+  console.log(hline(Object.fromEntries(heroCols.map(c => [c, c]))));
+  for (const r of heroRows) console.log(hline(r));
+  if (dumpDir) console.log(`\n${heroRows.length} prompt(s) written to ${dumpDir}. Answer each in <name>.hero.answer.json, then run again with --answers.`);
+  console.log(`images: ${heroRows.length}   result differs from the manifest: ${heroRows.filter(r => r.bad).length}   model: ${offline ? 'offline' : visionModel}`);
+  process.exit(heroRows.some(r => r.bad) ? 1 : 0);
+}
+
 let currentFixture = '';
 const offlineVerify = async prompt => {
   if (dumpDir) {
