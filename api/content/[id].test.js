@@ -132,3 +132,111 @@ test('a soft delete (move to trash) does not delete anything, so the source pack
   assert.notEqual(out.code, 401);
   assert.deepEqual(store.writes.filter(w => w[0] === 'del'), [], 'a trash transition must not call kv.del');
 });
+
+// ── The fact-check report is written by the server only ─────────────────────
+//
+// Each test checks that the write happened (it carries the edited title), so a test cannot pass
+// just because nothing was saved.
+
+const REPORT = {
+  version: 1, verdict: 'blocked', mode: 'shadow', reason: 'checks_failed',
+  checks: [{ id: 'citation.author', result: 'fail', defect: 1 }],
+  counts: { pass: 0, fail: 1, note: 0 },
+};
+
+test('PUT with a client factCheck of pass does not change the stored report', async () => {
+  const store = mockStore({ ...ITEM, status: 'draft', factCheck: REPORT });
+  const { res } = mockRes();
+  await handler({ method: 'PUT', query: { id: 'c1' }, headers: {}, body: { title: 'Changed', factCheck: { verdict: 'pass' } } },
+                res, { store, currentUser: editor });
+  const saved = store.writes.find(w => w[0] === 'set')[2];
+  assert.equal(saved.title, 'Changed');
+  assert.deepEqual(saved.factCheck, REPORT);
+});
+
+test('PUT with a client factCheck of null does not clear the stored report', async () => {
+  const store = mockStore({ ...ITEM, status: 'draft', factCheck: REPORT });
+  const { res } = mockRes();
+  await handler({ method: 'PUT', query: { id: 'c1' }, headers: {}, body: { title: 'Changed', factCheck: null } },
+                res, { store, currentUser: editor });
+  const saved = store.writes.find(w => w[0] === 'set')[2];
+  assert.equal(saved.title, 'Changed');
+  assert.deepEqual(saved.factCheck, REPORT);
+});
+
+test('PUT with a client factCheck cannot add a report to an item that has none', async () => {
+  const store = mockStore({ ...ITEM, status: 'draft' });
+  const { res } = mockRes();
+  await handler({ method: 'PUT', query: { id: 'c1' }, headers: {}, body: { title: 'Changed', factCheck: { verdict: 'pass' } } },
+                res, { store, currentUser: editor });
+  const saved = store.writes.find(w => w[0] === 'set')[2];
+  assert.equal(saved.title, 'Changed');
+  assert.equal('factCheck' in saved, false);
+});
+
+test('PUT without a factCheck keeps the stored report unchanged', async () => {
+  const store = mockStore({ ...ITEM, status: 'draft', factCheck: REPORT });
+  const { res } = mockRes();
+  await handler({ method: 'PUT', query: { id: 'c1' }, headers: {}, body: { title: 'Changed' } },
+                res, { store, currentUser: editor });
+  const saved = store.writes.find(w => w[0] === 'set')[2];
+  assert.equal(saved.title, 'Changed');
+  assert.deepEqual(saved.factCheck, REPORT);
+});
+
+test('GET of one item by a caller who is not signed in returns the small fact-check form, not the checks', async () => {
+  const store = mockStore({ ...ITEM, status: 'draft', factCheck: { ...REPORT, bodyHash: 'abc', checkedAt: '2026-11-29T10:00:00.000Z' } });
+  const { res, out } = mockRes();
+  await handler({ method: 'GET', query: { id: 'c1' }, headers: {} }, res, { store, currentUser: anon });
+  assert.deepEqual(out.body.factCheck, {
+    verdict: 'blocked', reason: 'checks_failed', mode: 'shadow', checkedAt: '2026-11-29T10:00:00.000Z', counts: { pass: 0, fail: 1, note: 0 },
+  });
+  assert.equal(out.body.title, 'Live article');
+  assert.equal(out.body.body, 'x');
+});
+
+test('GET of one item by a signed-in user returns the full fact-check report, including its checks', async () => {
+  const store = mockStore({ ...ITEM, status: 'draft', factCheck: REPORT });
+  const { res, out } = mockRes();
+  await handler({ method: 'GET', query: { id: 'c1' }, headers: {} }, res, { store, currentUser: reader });
+  assert.deepEqual(out.body.factCheck.checks, REPORT.checks);
+});
+
+test('GET of one item still gives the small form when the session lookup throws', async () => {
+  const store = mockStore({ ...ITEM, status: 'draft', factCheck: REPORT });
+  const { res, out } = mockRes();
+  await handler({ method: 'GET', query: { id: 'c1' }, headers: {} }, res, { store, currentUser: async () => { throw new Error('KV down'); } });
+  assert.equal('checks' in out.body.factCheck, false);
+});
+
+test('GET of one item with no report is returned unchanged for a caller who is not signed in', async () => {
+  const store = mockStore({ ...ITEM, status: 'draft' });
+  const { res, out } = mockRes();
+  await handler({ method: 'GET', query: { id: 'c1' }, headers: {} }, res, { store, currentUser: anon });
+  assert.equal('factCheck' in out.body, false);
+});
+
+test('GET by a caller who is not signed in changes only the factCheck field: every other field is as stored', async () => {
+  const stored = { ...ITEM, status: 'draft', reviewers: ['u1'], heroImageUrl: 'https://img.example/h.png', factCheck: { ...REPORT, bodyHash: 'abc' } };
+  const { res, out } = mockRes();
+  await handler({ method: 'GET', query: { id: 'c1' }, headers: {} }, res, { store: mockStore(stored), currentUser: anon });
+  const { factCheck, ...rest } = stored;
+  const { factCheck: sentFactCheck, ...sentRest } = out.body;
+  assert.deepEqual(sentRest, rest);
+  assert.equal(sentFactCheck.verdict, 'blocked');
+});
+
+test('GET by a signed-in user returns the stored item exactly, with the full report and every other field as stored', async () => {
+  const stored = { ...ITEM, status: 'draft', reviewers: ['u1'], heroImageUrl: 'https://img.example/h.png', factCheck: { ...REPORT, bodyHash: 'abc' } };
+  const { res, out } = mockRes();
+  await handler({ method: 'GET', query: { id: 'c1' }, headers: {} }, res, { store: mockStore(stored), currentUser: reader });
+  assert.deepEqual(out.body, stored);
+});
+
+test('GET by a caller who is not signed in is given the small form when getCurrentUser throws, and nothing else changes', async () => {
+  const stored = { ...ITEM, status: 'draft', factCheck: REPORT };
+  const { res, out } = mockRes();
+  await handler({ method: 'GET', query: { id: 'c1' }, headers: {} }, res, { store: mockStore(stored), currentUser: async () => { throw new Error('bad token'); } });
+  assert.deepEqual(out.body.factCheck, { verdict: 'blocked', reason: 'checks_failed', mode: 'shadow', checkedAt: null, counts: { pass: 0, fail: 1, note: 0 } });
+  assert.equal(out.body.title, 'Live article');
+});

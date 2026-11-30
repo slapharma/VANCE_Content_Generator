@@ -1,4 +1,5 @@
 import { kv } from '../../lib/kv.js';
+import { slimFactCheck } from '../../lib/factcheck/slim.js';
 
 export function validateScheduleDate(dateStr) {
   const d = new Date(dateStr);
@@ -20,5 +21,7 @@ export default async function handler(req, res) {
 
   const updated = { ...item, status: 'scheduled', scheduledAt, updatedAt: new Date().toISOString() };
   await kv.set(`content:${contentId}`, updated);
-  return res.json(updated);
+  // This route has no sign-in check. The full fact-check report holds quotes from the source,
+  // so the response carries only the short form. The stored item keeps the full report.
+  return res.json(updated.factCheck ? { ...updated, factCheck: slimFactCheck(updated.factCheck) } : updated);
 }

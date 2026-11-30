@@ -182,3 +182,130 @@ describe('POST /api/content with a source packet', () => {
     assert.equal(values.get(`factcheck:source:${res.body.id}`).rawText.length, 300000);
   });
 });
+
+// ── The fact-check report in the list payload ───────────────────────────────
+
+const FULL_REPORT = {
+  version: 1, verdict: 'blocked', mode: 'shadow', reason: 'checks_failed', checkedAt: '2026-11-29T10:00:00.000Z',
+  checks: [{ id: 'citation.author', area: 'citation', result: 'fail', defect: 1, detail: 'Wrong paper.' }],
+  counts: { pass: 1, fail: 1, note: 0 }, bodyHash: 'abc123',
+};
+
+function listWith(item) {
+  values.set('content:c1', item);
+  Object.assign(kv, { lrange: async () => ['c1'] });
+}
+
+test('GET ?slim=1 gives the fact-check summary without the per-check list or hashes', async () => {
+  // Arrange
+  listWith({ id: 'c1', title: 'A trial', body: '<p>x</p>', status: 'draft', factCheck: FULL_REPORT });
+
+  // Act
+  const res = fakeRes();
+  await contentHandler({ method: 'GET', query: { slim: '1' } }, res);
+
+  // Assert
+  assert.deepEqual(res.body[0].factCheck, {
+    verdict: 'blocked', reason: 'checks_failed', mode: 'shadow', checkedAt: '2026-11-29T10:00:00.000Z', counts: { pass: 1, fail: 1, note: 0 },
+  });
+});
+
+test('GET without slim gives a caller who is not signed in the small fact-check form, not the checks', async () => {
+  // Arrange
+  listWith({ id: 'c1', title: 'A trial', body: '<p>x</p>', status: 'draft', factCheck: FULL_REPORT });
+
+  // Act
+  const res = fakeRes();
+  await contentHandler({ method: 'GET', query: {} }, res);
+
+  // Assert
+  assert.deepEqual(res.body[0].factCheck, {
+    verdict: 'blocked', reason: 'checks_failed', mode: 'shadow', checkedAt: '2026-11-29T10:00:00.000Z', counts: { pass: 1, fail: 1, note: 0 },
+  });
+  assert.equal(res.body[0].body, '<p>x</p>');
+});
+
+test('GET without slim keeps the full fact-check report, including its checks, for a signed-in user', async () => {
+  // Arrange
+  const { signSession, bustUsersCache } = await import('../../lib/auth.js');
+  values.set('users', [{ id: 'u1', name: 'Editor', appRole: 'content', passwordHash: 'x' }]);
+  bustUsersCache();
+  const token = await signSession('u1');
+  listWith({ id: 'c1', title: 'A trial', body: '<p>x</p>', status: 'draft', factCheck: FULL_REPORT });
+
+  // Act
+  const res = fakeRes();
+  await contentHandler({ method: 'GET', query: {}, headers: { cookie: 'vance_session=' + token } }, res);
+  bustUsersCache();
+
+  // Assert
+  assert.deepEqual(res.body[0].factCheck, FULL_REPORT);
+});
+
+test('GET without slim leaves an item with no report untouched for a caller who is not signed in', async () => {
+  // Arrange
+  listWith({ id: 'c1', title: 'A trial', body: '<p>x</p>', status: 'draft' });
+
+  // Act
+  const res = fakeRes();
+  await contentHandler({ method: 'GET', query: {} }, res);
+
+  // Assert
+  assert.equal('factCheck' in res.body[0], false);
+});
+
+test('GET without slim changes only the factCheck field for a caller who is not signed in', async () => {
+  // Arrange
+  const item = { id: 'c1', title: 'A trial', body: '<p>x</p>', status: 'draft', reviewers: ['u1'], factCheck: FULL_REPORT };
+  listWith(item);
+
+  // Act
+  const res = fakeRes();
+  await contentHandler({ method: 'GET', query: {} }, res);
+
+  // Assert
+  const { factCheck, ...rest } = item;
+  const { factCheck: sent, ...sentRest } = res.body[0];
+  assert.deepEqual(sentRest, rest);
+  assert.equal(sent.verdict, 'blocked');
+  assert.equal('checks' in sent, false);
+});
+
+test('GET without slim returns each stored item unchanged for a signed-in user', async () => {
+  // Arrange
+  const { signSession, bustUsersCache } = await import('../../lib/auth.js');
+  values.set('users', [{ id: 'u1', name: 'Editor', appRole: 'content', passwordHash: 'x' }]);
+  bustUsersCache();
+  const token = await signSession('u1');
+  const item = { id: 'c1', title: 'A trial', body: '<p>x</p>', status: 'draft', reviewers: ['u1'], factCheck: FULL_REPORT };
+  listWith(item);
+
+  // Act
+  const res = fakeRes();
+  await contentHandler({ method: 'GET', query: {}, headers: { cookie: 'vance_session=' + token } }, res);
+  bustUsersCache();
+
+  // Assert
+  assert.deepEqual(res.body, [item]);
+});
+
+test('GET ?slim=1 gives no factCheck for an item that has no report', async () => {
+  // Arrange
+  listWith({ id: 'c1', title: 'A trial', body: '<p>x</p>', status: 'draft' });
+
+  // Act
+  const res = fakeRes();
+  await contentHandler({ method: 'GET', query: { slim: '1' } }, res);
+
+  // Assert
+  assert.equal(res.body[0].factCheck, undefined);
+});
+
+test('POST with a factCheck in the body does not store it on the new item', async () => {
+  // Act
+  const res = await postContent({ title: 'A trial', factCheck: { verdict: 'pass', checks: [] } });
+
+  // Assert
+  assert.equal(res.statusCode, 201);
+  assert.equal('factCheck' in values.get(`content:${res.body.id}`), false);
+});
