@@ -4,6 +4,7 @@ import { logEvent, snapshotBody } from '../../lib/article-history.js';
 import { withErrorBoundary } from '../../lib/api.js';
 import { markStockUsed, heroAsStockPhoto } from '../../lib/social/stock-ledger.js';
 import { SOURCE_KEY } from '../../lib/factcheck/source.js';
+import { slimFactCheck } from '../../lib/factcheck/slim.js';
 
 // Note: 'rejected' is intentionally absent from in_review's allowed targets.
 // Reviewers' "Request Changes" feedback is stored as comments on the article but
@@ -40,7 +41,11 @@ export async function handler(req, res, { store = kv, currentUser = getCurrentUs
   // boundary and it is a separate, larger change. This commit closes the writes,
   // which are the part that lets an anonymous caller alter the pipeline.
   if (req.method === 'GET') {
-    return res.json(item);
+    // The full fact-check report holds verbatim source quotes. This route has no sign-in, so a
+    // caller who is not signed in gets the small form. Every other field is unchanged.
+    const reader = await currentUser(req).catch(() => null);
+    if (reader || !item.factCheck) return res.json(item);
+    return res.json({ ...item, factCheck: slimFactCheck(item.factCheck) });
   }
 
   if (req.method === 'PUT') {
@@ -58,6 +63,8 @@ export async function handler(req, res, { store = kv, currentUser = getCurrentUs
     if (!guard.ok) return res.status(guard.status).json({ error: guard.error });
 
     const updates = { ...req.body };
+    // The fact-check report is written by the server only. A client must not set, forge or clear it.
+    delete updates.factCheck;
     if (updates.status && updates.status !== item.status) {
       try {
         applyStatusTransition(item.status, updates.status);

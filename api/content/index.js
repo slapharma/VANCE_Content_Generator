@@ -5,6 +5,7 @@ import { countBodyWords } from '../../lib/word-count.js';
 import { withErrorBoundary } from '../../lib/api.js';
 import { markStockUsed, heroAsStockPhoto } from '../../lib/social/stock-ledger.js';
 import { normaliseSourcePacket, saveSourcePacket } from '../../lib/factcheck/source.js';
+import { slimFactCheck } from '../../lib/factcheck/slim.js';
 
 // ── Pure helpers (exported for testing) ─────────────────────────────────────
 
@@ -66,6 +67,10 @@ export function buildContentItem(data) {
     wpPostId: null,
   };
 }
+
+// The small form of a fact-check report lives in lib/factcheck/slim.js, so api/content/[id].js
+// can use it without importing this whole module. Re-exported here for the existing callers.
+export { slimFactCheck };
 
 export function validateContentItem(data) {
   if (!data.title) throw new Error('title is required');
@@ -464,11 +469,18 @@ async function handler(req, res) {
         // /api/content/:id. Strip them so the list payload stays small.
         versions: undefined,
         auditLog: undefined,
+        // The fact-check report keeps its summary here; the per-check list stays in the full item.
+        factCheck: slimFactCheck(i.factCheck),
         wordCount: countBodyWords(i.body),
         heroImageUrl: slimHero(i.heroImageUrl),
       })));
     }
-    return res.json(filtered);
+    // This list has no sign-in. The full fact-check report holds verbatim source quotes, so a
+    // caller who is not signed in gets the small form. A signed-in user gets the full report.
+    // getCurrentUser returns null with no session; a throw is treated as "not signed in".
+    const reader = await getCurrentUser(req).catch(() => null);
+    if (reader) return res.json(filtered);
+    return res.json(filtered.map(i => (i.factCheck ? { ...i, factCheck: slimFactCheck(i.factCheck) } : i)));
   }
 
   if (req.method === 'POST') {
