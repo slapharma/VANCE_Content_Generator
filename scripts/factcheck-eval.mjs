@@ -34,12 +34,31 @@
 // Exit code 1 when a result differs from the manifest, or a bad image misses its defect number.
 // --only <id8> applies to articles; in hero mode it names an image.
 // No article text and no source text is printed unless --show is given. No environment value is printed.
+//
+// CORRECTION MODE (Phase 4): add --correct to run the correction loop (lib/factcheck/correct.js)
+// on each article. For each fixture it runs the gate, and when the gate blocks, the corrector and the
+// full re-check (at most --rounds rounds, 1 or 2, default 2). The table shows the verdict before, the
+// verdict after, the rounds, the number of edits and the reason when the result is blocked. Each edit
+// is printed as one line (round, area, sentence number, defect, remove or rewrite). The text of an edit
+// is printed only with --show. The corrector model is env FACTCHECK_CORRECTOR_MODEL, or --corrector-model <slug>.
+// The offline pattern is the same, one file for each model call, all in the --answers directory:
+//   <id8>.<variant>.answer.json             the verifier answer for the first check (the file the normal mode uses)
+//   <id8>.<variant>.correct.r<N>.answer.json the corrector answer for round N: {"c":[{"i":3,"action":"remove","text":"","quote":""}]}
+//   <id8>.<variant>.recheck<N>.answer.json   the verifier answer for the re-check after round N
+// Run it again and again with both --answers <dir> and --dump-prompts <dir2>: each run goes as far as it
+// has answers, writes the prompt of the first call that has none to <dir2>/<same name>.prompt.txt, and stops
+// there (that fixture shows as blocked with the reason "prompt written"). A prompt file holds article and
+// source text: write it outside the repository. The corrector is reached from this script and from tests only.
+// Exit code 1 in --correct mode when a good fixture is changed, or a fixture with defect class 1 (wrong paper)
+// is not left blocked with no applied edit. An incomplete offline run is not judged.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { parsePubmedArticle, fetchPmcFullText } from '../lib/sources/pubmed-record.js';
 import { runFactCheck } from '../lib/factcheck/gate.js';
 import { makeVerifier, pickVerifierModel } from '../lib/factcheck/verifier.js';
+import { correctArticle } from '../lib/factcheck/correct.js';
+import { makeCorrector, pickCorrectorModel } from '../lib/factcheck/corrector.js';
 import { checkableSentences } from '../lib/factcheck/sentences.js';
 import { checkHero } from '../lib/factcheck/hero.js';
 import { makeVisionVerifier, pickVisionModel } from '../lib/factcheck/vision.js';
@@ -174,6 +193,67 @@ if (flag('hero')) {
   if (dumpDir) console.log(`\n${heroRows.length} prompt(s) written to ${dumpDir}. Answer each in <name>.hero.answer.json, then run again with --answers.`);
   console.log(`images: ${heroRows.length}   result differs from the manifest: ${heroRows.filter(r => r.bad).length}   model: ${offline ? 'offline' : visionModel}`);
   process.exit(heroRows.some(r => r.bad) ? 1 : 0);
+}
+
+if (flag('correct')) {
+  const rounds = Number.isFinite(Number(arg('rounds'))) && arg('rounds') ? Number(arg('rounds')) : 2;
+  const offline = Boolean(dumpDir || answersDir);
+  const correctorModel = pickCorrectorModel(arg('corrector-model') ? { FACTCHECK_CORRECTOR_MODEL: arg('corrector-model') } : process.env);
+  // One offline model call: the answer file when it exists, else the prompt is written (when --dump-prompts is
+  // given) and the call fails, which makes the fixture blocked with the reason "prompt written".
+  const offlineCall = (base, prompt) => {
+    const answerFile = answersDir ? path.join(answersDir, `${base}.answer.json`) : null;
+    if (answerFile && fs.existsSync(answerFile)) return fs.readFileSync(answerFile, 'utf8');
+    if (dumpDir) {
+      fs.mkdirSync(dumpDir, { recursive: true });
+      fs.writeFileSync(path.join(dumpDir, `${base}.prompt.txt`), prompt, 'utf8');
+      throw new Error('prompt written to a file, no model call');
+    }
+    throw new Error(`no answer file ${base}.answer.json`);
+  };
+  const realVerifier = offline ? null : makeVerifier({ model: picked.model, timeoutMs });
+  const realCorrector = offline ? null : makeCorrector({ model: correctorModel, timeoutMs });
+  const cRows = [];
+  for (const fx of fixtures) {
+    if (!SAFE_NAME.test(String(fx.id8)) || !SAFE_NAME.test(String(fx.variant))) {
+      console.error('A fixture id or variant in the manifest has a character that is not allowed in a file name.');
+      process.exit(2);
+    }
+    const base = `${fx.id8}.${fx.variant}`;
+    const article = JSON.parse(readText(fx.file));
+    const packet = await buildPacket(fx);
+    const item = { title: article.title, body: article.body, category: article.category };
+    let rechecks = 0;
+    let corrections = 0;
+    const verifyAs = name => (offline ? async prompt => offlineCall(name, prompt) : realVerifier);
+    const before = await runFactCheck({ item, packet, verify: verifyAs(base), model: picked.model, mode: 'shadow' });
+    const out = await correctArticle({
+      item, source: packet, report: before, maxRounds: rounds,
+      runCheck: async ({ item: edited, packet: p }) => runFactCheck({ item: edited, packet: p, verify: verifyAs(`${base}.recheck${++rechecks}`), model: picked.model, mode: 'shadow' }),
+      corrector: offline ? async prompt => offlineCall(`${base}.correct.r${++corrections}`, prompt) : realCorrector,
+    });
+    const applied = out.edits.filter(e => e.applied).length;
+    const wrongPaperKept = !(fx.defects || []).includes(1) || (out.verdict === 'blocked' && applied === 0);
+    const goodKept = fx.variant !== 'good' || out.verdict !== 'corrected';
+    cRows.push({
+      fixture: base, before: `${before.verdict}${before.reason ? `:${before.reason}` : ''}`, after: out.verdict, rounds: out.rounds,
+      edits: out.edits.length, applied, note: String(out.reason || '').slice(0, 70),
+      bad: !dumpDir && !(wrongPaperKept && goodKept),
+    });
+    for (const e of out.edits) {
+      const act = e.area === 'citation' ? 'replace reference' : e.after === '' ? 'remove' : 'rewrite';
+      console.log(`    [${base}] r${e.round} ${e.area} i=${e.i ?? '-'} d${e.defect ?? '-'} ${act}${e.applied ? '' : ' (not applied)'}`);
+      if (show) { console.log(`        before: ${e.before}`); if (e.after) console.log(`        after:  ${e.after}`); }
+    }
+  }
+  const ccols = ['fixture', 'before', 'after', 'rounds', 'edits', 'applied', 'note'];
+  const cw = Object.fromEntries(ccols.map(c => [c, Math.max(c.length, ...cRows.map(r => String(r[c]).length))]));
+  const cline = r => ccols.map(c => String(r[c]).padEnd(cw[c])).join('  ');
+  console.log(cline(Object.fromEntries(ccols.map(c => [c, c]))));
+  for (const r of cRows) console.log(cline(r));
+  if (dumpDir) console.log(`\nThe first call with no answer file was written to ${dumpDir}. Answer it as <same name>.answer.json in the answers directory, then run again.`);
+  console.log(`fixtures: ${cRows.length}   corrected: ${cRows.filter(r => r.after === 'corrected').length}   blocked: ${cRows.filter(r => r.after === 'blocked').length}   not judged or wrong: ${cRows.filter(r => r.bad).length}   models: ${offline ? 'offline' : `${picked.model} / ${correctorModel}`}`);
+  process.exit(cRows.some(r => r.bad) ? 1 : 0);
 }
 
 let currentFixture = '';
