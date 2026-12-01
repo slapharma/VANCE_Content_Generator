@@ -5,6 +5,10 @@ import { withErrorBoundary } from '../../lib/api.js';
 import { markStockUsed, heroAsStockPhoto } from '../../lib/social/stock-ledger.js';
 import { SOURCE_KEY } from '../../lib/factcheck/source.js';
 import { slimFactCheck } from '../../lib/factcheck/slim.js';
+import { assertFactChecked } from '../../lib/factcheck/enforce.js';
+
+// A move to one of these statuses needs a current passing fact-check report (in enforce mode).
+const FACT_CHECKED_TARGETS = ['in_review', 'approved', 'scheduled', 'published'];
 
 // Note: 'rejected' is intentionally absent from in_review's allowed targets.
 // Reviewers' "Request Changes" feedback is stored as comments on the article but
@@ -71,6 +75,13 @@ export async function handler(req, res, { store = kv, currentUser = getCurrentUs
       } catch (err) {
         return res.status(400).json({ error: err.message });
       }
+    }
+    // Fact-check gate (Phase 5a). It runs on the item as it WILL be after this save, so a request
+    // that changes the body and the status together is checked against the new body. In 'off' and
+    // 'shadow' mode it never refuses. It runs before anything is logged or written.
+    if (updates.status && updates.status !== item.status && FACT_CHECKED_TARGETS.includes(updates.status)) {
+      const gate = await assertFactChecked({ ...item, ...updates }, { target: updates.status, kvClient: store });
+      if (!gate.ok) return res.status(409).json({ error: 'fact_check_required', reason: gate.reason });
     }
     const now = new Date().toISOString();
     const statusTimestamps = {};

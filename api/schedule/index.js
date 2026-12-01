@@ -1,5 +1,6 @@
 import { kv } from '../../lib/kv.js';
 import { slimFactCheck } from '../../lib/factcheck/slim.js';
+import { assertFactChecked } from '../../lib/factcheck/enforce.js';
 
 export function validateScheduleDate(dateStr) {
   const d = new Date(dateStr);
@@ -18,6 +19,10 @@ export default async function handler(req, res) {
   if (!['approved', 'scheduled'].includes(item.status)) {
     return res.status(400).json({ error: 'Content must be approved before scheduling' });
   }
+
+  // Fact-check gate (Phase 5a), before anything is written. In 'off' and 'shadow' mode it never refuses.
+  const gate = await assertFactChecked(item, { target: 'scheduled' });
+  if (!gate.ok) return res.status(409).json({ error: 'fact_check_required', reason: gate.reason });
 
   const updated = { ...item, status: 'scheduled', scheduledAt, updatedAt: new Date().toISOString() };
   await kv.set(`content:${contentId}`, updated);

@@ -679,3 +679,39 @@ The "Implication for Beta" field is the key one — it forces the entry to be us
 - **Finding**: Publishing resolves the parent category by slug (`CATEGORY_SLUG_MAP` in `api/publish/index.js`, mirrored by `BUILTIN_CATEGORY_META` in `index.html`). A slug that is not on the site returns `[]`, the publish continues with no category, and WordPress then files the post under its default category. Nothing fails loudly. A WP rename that keeps the slug is safe; a slug change is the second occurrence of the `industry-news` drift. Not all live slugs use the `content-` prefix (`gastro-editorials`, `gastro-recipes`, `patient-handouts`), so do not derive a slug from a pattern: read `/wp-json/wp/v2/categories`.
 - **Implication for Beta**: per-tenant WP sites will rename terms freely. Store the WP term id beside the slug, or check every mapped slug against the tenant site on a schedule and alert when one returns `[]`.
 - **Tag**: #deploy #brand-identity
+
+---
+
+### 2026-12-01 — A status gate needs a test that searches the code for status writes, not a written list of writers
+
+- **Context**: A fact-check gate was added in front of every move of a content item to in review, approved, scheduled or published. The plan named five writers.
+- **Finding**: The code had more writers than the plan. One file on the plan's list also had a second branch that wrote a status with no gate call. A written list of writers goes out of date the first time someone adds a writer, and a reviewer cannot see a missing call from the list alone. A test that scans the source for status words and item writes, and fails on any file that is not in an allow-list, found the gaps. Every exempt file needs a written reason. The test checks only that the gate call text appears in a gated file, so a gate call on one branch passes while another branch writes. Per-branch coverage still needs a reviewer or a stronger check.
+- **Implication for Beta**: Beta adds tenant-facing status moves, and each new writer is another place where the gate can be skipped. Keep the source scan in CI with the allow-list. Add a check that the gate call comes before the write on every branch, not only that the call exists in the file.
+- **Tag**: #ship-pipeline #deploy
+
+---
+
+### 2026-12-01 — A mode switch that enforces needs its own store read, and that read must fail closed
+
+- **Context**: A fact-check mode key with three values (off, shadow, enforce) was first read through a helper that returns the permissive value when the store read fails. That is correct for a reporting mode.
+- **Finding**: The same helper reused for enforcement would let every item through while the store is down. The enforcing read returns the strict value on a read error. It also treats a set but unrecognised value as strict. Only an unset key gives the permissive default. The two readers sit side by side on purpose, and the helper's header comment warns against copying its fallback into enforcing code.
+- **Implication for Beta**: Each tenant's gate reads its own mode key. If the enforcing path reuses a reporting helper, one store outage fails open for every tenant at once, which is the same shared-store failure the 2026-06-29 entry describes. Give each enforcing path its own read, and test the read-error case with a store that throws.
+- **Tag**: #kv
+
+---
+
+### 2026-12-01 — A report-match check must cover every input that changes what the checks decide, not only the text hashes
+
+- **Context**: A stored check report is reused only while it still matches the item. The match covered the body and title hashes, and the image address for the hero check.
+- **Finding**: The category decides which rules the checks apply. A text-hash match alone accepts a report made under one category for an item that now has another. Any field that changes the outcome of a check belongs in the match, and a missing hash counts as a mismatch, never as a skip. Keep the list of compared fields next to the function that compares them, so a new input is added in the same change as the code that reads it.
+- **Implication for Beta**: Per-tenant rule sets, brand settings and category definitions all change what a check decides. Each one that a check reads belongs in the match, or a tenant can reuse a report that was made under other rules.
+- **Tag**: #kv #prompts
+
+---
+
+### 2026-12-01 — node --test with an unescaped [ in a path runs zero tests and exits 0
+
+- **Context**: Edge-case tests were added next to a route file whose name has brackets (`api/review/[token].js`). The test file was passed to `node --test` by its path.
+- **Finding**: `node --test` reads its arguments as globs. In a glob, `[` opens a character class, so `api/review/[token].edge.test.js` matches a file named like `api/review/t.edge.test.js`. No such file exists, so zero tests run and the exit code is 0, and a green exit reads as a pass. Escape the bracket as `[[]`. Read the test count in the run summary, not only the exit code.
+- **Implication for Beta**: Beta uses the same bracket naming for its route files, so every test command that names one of them needs the escape. Add a CI step that fails when the summary reports zero tests.
+- **Tag**: #routing
