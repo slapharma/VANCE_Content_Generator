@@ -49,7 +49,7 @@ export async function handler(req, res, { store = kv, currentUser = getCurrentUs
     // caller who is not signed in gets the small form. Every other field is unchanged.
     const reader = await currentUser(req).catch(() => null);
     if (reader || !item.factCheck) return res.json(item);
-    return res.json({ ...item, factCheck: slimFactCheck(item.factCheck) });
+    return res.json({ ...item, factCheck: slimFactCheck(item.factCheck, item) });
   }
 
   if (req.method === 'PUT') {
