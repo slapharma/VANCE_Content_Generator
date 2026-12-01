@@ -2,6 +2,7 @@ import { kv } from '../../lib/kv.js';
 import { parseApprovalToken } from '../review/send.js';
 import { renderArticleEmailContent } from '../../lib/email-content.js';
 import { logEvent } from '../../lib/article-history.js';
+import { assertFactChecked } from '../../lib/factcheck/enforce.js';
 
 // Render the full article inline using the same rich renderer the review
 // email uses — hero image + formatted markdown body. Wrapped in a scrollable
@@ -164,6 +165,8 @@ const HIGHLIGHT_SCRIPT = `
   });
 })();
 `;
+
+const FORWARD_STATUSES = ['in_review', 'approved', 'scheduled', 'published'];
 
 export function computeNewStatus(item) {
   // "Request changes" is feedback, not a veto. Comments are stored in
@@ -354,6 +357,20 @@ export default async function handler(req, res) {
     const now = new Date().toISOString();
 
     if (action === 'approve') {
+      // Fact-check gate (Phase 5a). This vote can move the item FORWARD: to 'approved' when it
+      // meets the threshold, or from 'draft' to 'in_review' when it does not (an old review link
+      // still works after a revision put the item back to 'draft'). Any forward move needs a
+      // current passing report; a refused vote is not recorded and nothing is written. In 'off'
+      // and 'shadow' mode the gate never refuses.
+      const wouldBe = computeNewStatus({ ...item, approvals: [...item.approvals, reviewerId] });
+      if (wouldBe !== item.status && FORWARD_STATUSES.includes(wouldBe)) {
+        const gate = await assertFactChecked(item, { target: wouldBe });
+        if (!gate.ok) {
+          res.setHeader('Content-Type', 'text/html');
+          return res.status(409).send(confirmPage('⛔', 'Fact check required',
+            'This article has no current passing fact check, so your approval was not recorded. Ask the content team to run the fact check again, then use this link once more.'));
+        }
+      }
       item.approvals.push(reviewerId);
       item.status = computeNewStatus(item);
       item.updatedAt = now;
@@ -404,7 +421,17 @@ export default async function handler(req, res) {
       ...(item.rejectionComments || []),
       { reviewerId, comment, overall, at: now, highlights },
     ];
-    item.status = computeNewStatus(item);
+    // A request for changes never moves an item FORWARD, and never touches an item that is already
+    // scheduled or published. The comment is recorded in every case.
+    if (item.status !== 'published' && item.status !== 'scheduled') {
+      const nextStatus = computeNewStatus(item);
+      if (nextStatus !== item.status && FORWARD_STATUSES.includes(nextStatus)) {
+        const gate = await assertFactChecked({ ...item, status: nextStatus }, { target: nextStatus });
+        if (gate.ok) item.status = nextStatus;
+      } else {
+        item.status = nextStatus;
+      }
+    }
     item.updatedAt = now;
     logEvent(item, {
       type: 'change_request', actor: reviewerId, at: now,

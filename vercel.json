@@ -7,7 +7,8 @@
     "api/automation/[...slug].js": { "maxDuration": 300 },
     "api/social/[...slug].js":    { "maxDuration": 300 },
     "api/publish/index.js":       { "maxDuration": 300 },
-    "api/cron/publish.js":        { "maxDuration": 300 }
+    "api/cron/publish.js":        { "maxDuration": 300 },
+    "api/content/[id]/fact-check.js": { "maxDuration": 300 }
   },
   "rewrites": [
     { "source": "/api/automation/:slug*", "destination": "/api/automation/[...slug]" },

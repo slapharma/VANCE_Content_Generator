@@ -85,6 +85,24 @@ behind it, so every view renders empty.
 - Two admin-only diagnostic endpoints stay piggy-backed on `/api/content?action=`: `email-diagnostic` and `backfill-review-sync` (no client callers, invoked via curl).
 - Shared user CRUD helpers (`loadUsers`, `saveUsers`, `buildUser`, `safe`, `validUser`) live in `lib/users.js`. Revision-LLM helpers (`callRevisionLLM`, `buildRevisionPrompt`) live in `lib/revise.js`.
 
+## Fact-check gate
+- The gate lives in `lib/factcheck/`. It checks an article's citations, numbers, claims and title, and its hero image. The result is saved on the content item as `item.factCheck`.
+- Only the server writes `factCheck`. `PUT /api/content/:id` deletes any `factCheck` the client sends. `GET` returns the full report to a signed-in caller and the `slimFactCheck` form to anyone else, because the full report holds source quotes.
+- `verdict` is `pass` or `blocked` (`runFactCheck` in `gate.js`). `enforce.js` also accepts `corrected`, but only `correct.js` writes it, and no live code calls `correct.js`.
+- The mode is the KV key `vance:factcheck-mode` (`FACTCHECK_MODE_KEY` in `mode.js`):
+  - `off`: the gate does not run. `POST /fact-check` answers 409 `fact_check_off`.
+  - `shadow`: the gate runs and saves a report. `assertFactChecked` logs `[factcheck] would_block` and never refuses.
+  - `enforce`: `assertFactChecked` refuses a move that has no current passing report.
+  - Key unset: `shadow`. Key set to any other value: `enforce`.
+- Two readers exist on purpose. `readEnforceMode` (used by `enforce.js` and the endpoint) returns `enforce` when the KV read throws, so a store outage cannot open the gate. `getFactCheckMode` (used by `shadow.js`) returns `shadow` on a read error, which changes nothing. Do not use `getFactCheckMode` for an enforcing check.
+- Rule for new code: every path that moves a content item to `in_review`, `approved`, `scheduled` or `published` calls `assertFactChecked(item, { target })` before its KV write, its email and its publish call.
+- `lib/factcheck/status-writers.test.js` scans `api/` and `lib/` for status strings and `content:` writes. Each file it finds must be listed as `GATED` (it must import `enforce.js` and call `assertFactChecked(` or `chooseFactCheckRoute(`) or as `exempt` with a reason. A new writer fails the test until it is listed.
+- The test cannot see a second branch in a gated file that writes without the call, because it checks only that the call text exists. It also cannot see a write whose key is built in a variable, and it skips test files. Its header comment lists the limits.
+- A stored report is stale when `reportMatchesItem` (`enforce.js`) finds a change in the body (`bodyHash`), the title (`titleHash`), the excerpt (`excerptHash`), the category (`category`), the hero image address (`heroSrcHash`) or the hero category (`hero.category`). It also refuses a report with no hero part and a report whose `version` is not `REPORT_VERSION`. The excerpt hash proves only that the excerpt did not change after the check: no check reads the excerpt text. A new item field that reaches WordPress needs a hash here too.
+- Endpoint: `POST /api/content/:id/fact-check` (`api/content/[id]/fact-check.js`). Roles: `admin` or `content`. It runs the text gate and the hero check on the stored source packet and writes `factCheck` only. It never changes status, title, body or hero. Body `{"force": true}` runs the checks again. Without `force`, a stored report that matches the item and whose `reason` is not `not_checked` returns with `cached: true` and no model call.
+- Tests: `package.json` has no test script. Run `node --test` from the repo root (`engines`: Node 24.x). `node --test` reads its arguments as globs, so escape a `[` in a path: `node --test "api/review/[[]token].edge.test.js"`. Unescaped, the pattern matches no file, zero tests run and the exit code is 0.
+- State: no non-test code writes `vance:factcheck-mode`, so the mode in use is whatever the KV value holds. `correct.js` is called only by `scripts/factcheck-eval.mjs` and tests.
+
 ## OpenRouter Models
 - Free models use `:free` suffix (e.g. `google/gemma-3-27b-it:free`).
 - MiniMax exception: `minimax/minimax-m1:extended` (free tier, extended context variant).

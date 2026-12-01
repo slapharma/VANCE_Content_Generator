@@ -2,6 +2,7 @@ import { kv } from '../../lib/kv.js';
 import { SignJWT, jwtVerify } from 'jose';
 import { Resend } from 'resend';
 import { renderArticleEmailContent } from '../../lib/email-content.js';
+import { assertFactChecked } from '../../lib/factcheck/enforce.js';
 
 const secret = new TextEncoder().encode(process.env.JWT_SECRET ?? 'dev-secret-replace-in-production');
 // Lazy-init so the module can be imported in tests without a real API key
@@ -126,7 +127,8 @@ function buildApprovalEmail({ reviewer, content, approveUrl, rejectUrl, urgent =
 
 // ── HTTP handler ─────────────────────────────────────────────────────────────
 
-export default async function handler(req, res) {
+// The second argument is for tests only: Vercel calls handler(req, res).
+export default async function handler(req, res, { resend } = {}) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   const { contentId, requireAllApprovals = false, urgent = false, reviewerIds = null } = req.body;
@@ -138,6 +140,9 @@ export default async function handler(req, res) {
   ]);
 
   if (!content) return res.status(404).json({ error: 'Content not found' });
+  // Fact-check gate (Phase 5a), before any email goes out. In 'off' and 'shadow' mode it never refuses.
+  const factGate = await assertFactChecked(content, { target: 'in_review' });
+  if (!factGate.ok) return res.status(409).json({ error: 'fact_check_required', reason: factGate.reason });
   if (!allReviewers?.length) return res.status(400).json({ error: 'No reviewers configured. Add users in Settings.' });
 
   // Filter reviewers by selection: request body > content's saved reviewerIds > all
@@ -156,7 +161,7 @@ export default async function handler(req, res) {
     ]);
     const approveUrl = `${APP_URL}/api/review/${approveToken}`;
     const rejectUrl  = `${APP_URL}/api/review/${rejectToken}`;
-    const result = await getResend().emails.send(
+    const result = await (resend ?? getResend()).emails.send(
       buildApprovalEmail({ reviewer, content, approveUrl, rejectUrl, urgent })
     );
     if (result.error) throw new Error(`Resend error for ${reviewer.email}: ${result.error.message}`);

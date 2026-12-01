@@ -6,6 +6,7 @@ import { withErrorBoundary } from '../../lib/api.js';
 import { markStockUsed, heroAsStockPhoto } from '../../lib/social/stock-ledger.js';
 import { normaliseSourcePacket, saveSourcePacket } from '../../lib/factcheck/source.js';
 import { slimFactCheck } from '../../lib/factcheck/slim.js';
+import { assertFactChecked } from '../../lib/factcheck/enforce.js';
 
 // ── Pure helpers (exported for testing) ─────────────────────────────────────
 
@@ -381,6 +382,7 @@ async function handler(req, res) {
     const jobIds = (await kv.lrange('automation:jobs:index', 0, -1)) || [];
     const fixed = [];
     const skipped = [];
+    let factCheckRefused = 0;
     const now = new Date().toISOString();
 
     for (const jobId of jobIds) {
@@ -417,6 +419,18 @@ async function handler(req, res) {
         continue;
       }
 
+      // Fact-check gate (Phase 5a): moving a draft to in_review needs a current passing report.
+      // An item that fails is skipped (and counted), not patched. In 'off' and 'shadow' mode the
+      // gate never refuses, so the response is the same as before.
+      if (needsStatusFix) {
+        const gate = await assertFactChecked(content, { target: 'in_review' });
+        if (!gate.ok) {
+          factCheckRefused++;
+          skipped.push({ jobId, contentId: content.id, title: content.title, reason: `fact_check_required: ${gate.reason}` });
+          continue;
+        }
+      }
+
       const patched = {
         ...content,
         status: needsStatusFix ? 'in_review' : content.status,
@@ -436,7 +450,7 @@ async function handler(req, res) {
       });
       if (!dryRun) await kv.set(`content:${content.id}`, patched);
     }
-    return res.json({ dryRun, jobsScanned: jobIds.length, fixedCount: fixed.length, skippedCount: skipped.length, fixed, skipped });
+    return res.json({ dryRun, jobsScanned: jobIds.length, fixedCount: fixed.length, skippedCount: skipped.length, ...(factCheckRefused > 0 && { factCheckRefusedCount: factCheckRefused }), fixed, skipped });
   }
 
   if (req.method === 'GET') {
