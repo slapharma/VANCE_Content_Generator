@@ -484,7 +484,7 @@ async function handler(req, res) {
         versions: undefined,
         auditLog: undefined,
         // The fact-check report keeps its summary here; the per-check list stays in the full item.
-        factCheck: slimFactCheck(i.factCheck),
+        factCheck: slimFactCheck(i.factCheck, i),
         wordCount: countBodyWords(i.body),
         heroImageUrl: slimHero(i.heroImageUrl),
       })));
@@ -494,7 +494,7 @@ async function handler(req, res) {
     // getCurrentUser returns null with no session; a throw is treated as "not signed in".
     const reader = await getCurrentUser(req).catch(() => null);
     if (reader) return res.json(filtered);
-    return res.json(filtered.map(i => (i.factCheck ? { ...i, factCheck: slimFactCheck(i.factCheck) } : i)));
+    return res.json(filtered.map(i => (i.factCheck ? { ...i, factCheck: slimFactCheck(i.factCheck, i) } : i)));
   }
 
   if (req.method === 'POST') {

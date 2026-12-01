@@ -5811,7 +5811,7 @@ const contentApi = {
   // /api/content/:id (see getArticleBody / viewArticleFromPipeline).
   async getAll()      { try { return await contentCache.refresh(); } catch { return []; } },
   async create(data)  { try { const r = await fetch('/api/content', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data) }); const out = r.ok ? await r.json() : null; if (out) contentCache.refresh(); return out; } catch { return null; } },
-  async update(id, d) { try { const r = await fetch(`/api/content/${id}`, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(d) }); toastAuthFailure(r.status, 'edit content'); const out = r.ok ? await r.json() : null; if (out) contentCache.refresh(); return out; } catch { return null; } },
+  async update(id, d) { try { const r = await fetch(`/api/content/${id}`, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(d) }); toastAuthFailure(r.status, 'edit content'); if (!r.ok) surfaceFactCheckRefusal(r.status, await r.json().catch(() => null)); const out = r.ok ? await r.json() : null; if (out) contentCache.refresh(); return out; } catch { return null; } },
   // Resolves to { ok, status } so callers can stop before updating local state.
   // DELETE is admin-only on the server; a refusal used to be swallowed here, so
   // the item vanished from the screen and came back on reload.
@@ -5822,6 +5822,124 @@ const contentApi = {
 function toastAuthFailure(status, action) {
   if (status === 401) showToast('Your session has expired. Sign in again to ' + action + '.');
   else if (status === 403) showToast('Your role cannot ' + action + '.' + (action === 'permanently delete' ? ' Ask an admin.' : ''));
+}
+
+// ═══════════════════════════════════════════════════════════
+//  FACT-CHECK GATE — shared helpers (Phase 5b)
+//  The server refuses a forward move with 409 { error: 'fact_check_required',
+//  reason } when an article has no current passing fact check (lib/factcheck/
+//  enforce.js). The code between the two FACTCHECK-UI markers is pure: no DOM,
+//  no fetch. lib/factcheck/ui-helpers.test.js cuts it out of this file and runs
+//  it, so it may use no page global except escapeHtml (the test supplies one).
+// ═══════════════════════════════════════════════════════════
+// FACTCHECK-UI-BEGIN
+var FACT_CHECK_REASON_TEXT = {
+  no_report: 'The article has no fact check. Run the fact check.',
+  report_version: 'The fact check report is old. Run the fact check again.',
+  blocked: 'The fact check found a problem. Read the Fact check panel and fix the article.',
+  checks_failed: 'One or more checks failed. Read the Fact check panel and fix the article.',
+  bad_verdict: 'The fact check has no valid result. Run the fact check again.',
+  body_changed: 'The text changed after the fact check. Run the fact check again.',
+  title_changed: 'The title changed after the fact check. Run the fact check again.',
+  excerpt_changed: 'The excerpt changed after the fact check. Run the fact check again.',
+  category_changed: 'The category changed after the fact check. Run the fact check again.',
+  hero_changed: 'The hero image changed after the fact check. Run the fact check again.',
+  hero_category_changed: 'The category changed after the hero image check. Run the fact check again.',
+  hero_not_checked: 'The hero image was not checked. Run the fact check again.',
+  hero_failed: 'The hero image failed the fact check. Replace the image.',
+  hero_unchecked_fallback: 'The category image was not checked. Add a hero image to the article, then run the fact check.',
+  area_not_checked: 'Part of the article was not checked. Run the fact check again.',
+  needs_human_review: 'A corrected article needs a human review before it can go live.',
+  not_checked: 'The fact check did not finish. Run the fact check again.',
+  no_source: 'The article has no source record to check against.',
+  body_hash_missing: 'The fact check report is incomplete. Run the fact check again.',
+  title_hash_missing: 'The fact check report is incomplete. Run the fact check again.',
+  excerpt_hash_missing: 'The fact check report is incomplete. Run the fact check again.',
+  category_missing: 'The fact check report is incomplete. Run the fact check again.',
+  hero_hash_missing: 'The fact check report is incomplete. Run the fact check again.',
+  counts_invalid: 'The fact check report cannot be read. Run the fact check again.',
+  checks_invalid: 'The fact check report cannot be read. Run the fact check again.',
+  malformed: 'The fact check report cannot be read. Run the fact check again.',
+  check_error: 'The fact check report cannot be read. Run the fact check again.',
+  bad_target: 'The fact check report cannot be read. Run the fact check again.'
+};
+
+// Plain English for a 409 fact_check_required refusal, or null when the response is something else.
+function describeFactCheckRefusal(status, json) {
+  if (status !== 409 || !json || typeof json !== 'object') return null;
+  if (json.error === 'fact_check_off') return 'The fact check is switched off. Ask an admin to switch it on.';
+  if (json.error !== 'fact_check_required') return null;
+  // The code is a fixed word from the server. Keep only letters and underscores before it is shown.
+  var reason = typeof json.reason === 'string' ? json.reason.replace(/[^a-z_]/g, '').slice(0, 40) : '';
+  var why = FACT_CHECK_REASON_TEXT[reason] || 'The fact check did not pass.';
+  return 'Fact check required. ' + why + (reason ? ' (code: ' + reason + ')' : '');
+}
+
+// The same, for the "Run check again" button. A failed run gets its own sentence.
+function describeFactCheckRunError(status, json) {
+  var refusal = describeFactCheckRefusal(status, json);
+  if (refusal) return refusal;
+  if (status === 404) return 'The article was not found.';
+  if (status === 403) return 'Your role cannot run the fact check.';
+  if (status === 401) return 'Your session has expired. Sign in again.';
+  if (status === 503) return 'The fact check report could not be saved. Try again.';
+  return 'The fact check did not run. Try again.';
+}
+
+// The badge state of a stored report (full or slim form). `stale` is true when the caller knows
+// the article changed after the report was made: a stale report never shows pass.
+// A report with verdict "blocked" and reason "not_checked" means the check did not finish.
+function factCheckBadgeState(fc, stale) {
+  var none = function (title) { return { state: 'none', label: 'not checked', title: title }; };
+  if (!fc || typeof fc !== 'object' || Array.isArray(fc)) return none('No fact check yet');
+  if (stale || fc.stale === true) return none('The article changed after the fact check');
+  var reason = typeof fc.reason === 'string' ? fc.reason : '';
+  if (fc.verdict === 'pass') return { state: 'pass', label: 'pass', title: 'The fact check passed' };
+  if (fc.verdict === 'corrected') return { state: 'corrected', label: 'corrected', title: 'The fact check corrected the article' };
+  if (fc.verdict === 'blocked') {
+    if (reason === 'not_checked') return none('The fact check did not finish');
+    return { state: 'blocked', label: 'blocked', title: FACT_CHECK_REASON_TEXT[reason] || 'The fact check found a problem' };
+  }
+  return none('The fact check has no valid result');
+}
+
+function factCheckBadgeHtml(item, stale) {
+  var s = factCheckBadgeState(item && item.factCheck, stale);
+  return '<span class="fc-badge fc-' + s.state + '" title="' + escapeHtml(s.title) + '">Fact check: ' + escapeHtml(s.label) + '</span>';
+}
+
+// Is the stored report out of date for this item? Needs the FULL report (it holds the hashes) and
+// the item body, so it answers null (unknown) for the slim list form. hashFn(text) gives the same
+// SHA-256 hex as lib/factcheck/gate.js (UTF-8, null and undefined as ''). Mirrors reportMatchesItem
+// in lib/factcheck/enforce.js for the body, title, excerpt, category and hero image address.
+// This is only a hint for the screen: the server decides.
+async function factCheckStaleReason(item, hashFn) {
+  var fc = item && item.factCheck;
+  if (!fc || typeof fc !== 'object' || typeof fc.bodyHash !== 'string') return null;
+  if (typeof item.body !== 'string') return null;
+  try {
+    if (fc.bodyHash !== await hashFn(item.body)) return 'body_changed';
+    if (typeof fc.titleHash === 'string' && fc.titleHash !== await hashFn(item.title)) return 'title_changed';
+    if (typeof fc.excerptHash === 'string' && fc.excerptHash !== await hashFn(item.excerpt)) return 'excerpt_changed';
+    if (typeof fc.category === 'string' && fc.category !== (item.category == null ? 'uncategorised' : item.category)) return 'category_changed';
+    var heroArea = fc.areas && fc.areas.hero;
+    if (heroArea === 'not_applicable') {
+      if (item.heroImageUrl) return 'hero_changed';
+    } else if (typeof fc.heroSrcHash === 'string') {
+      if (!item.heroImageUrl || fc.heroSrcHash !== await hashFn(item.heroImageUrl)) return 'hero_changed';
+    }
+    return null;
+  } catch (e) { return null; }
+}
+// FACTCHECK-UI-END
+
+// Show a fact-check refusal as an error toast. Returns true when the response was one, so a
+// caller can skip its own generic error. Safe to call with any status and body.
+function surfaceFactCheckRefusal(status, json) {
+  var msg = describeFactCheckRefusal(status, json);
+  if (!msg) return false;
+  showToast(msg, true);
+  return true;
 }
 
 // For callers that would otherwise alert() the server's raw error. A 401 means the
@@ -11606,7 +11724,7 @@ async function callLLM(prompt, opts) {
   return await callOpenRouter(fullPrompt, getApiKey(), model);
 }
 
-function showToast(msg) {
+function showToast(msg, isError) {
   var toast = document.getElementById('llmToast');
   if (!toast) {
     toast = document.createElement('div');
@@ -11615,9 +11733,12 @@ function showToast(msg) {
     document.body.appendChild(toast);
   }
   toast.textContent = '\u2713 ' + msg;
+  // An error toast is red, has no tick and stays longer, so a refusal can be read.
+  toast.style.background = isError ? 'var(--critical)' : 'var(--vance-dark)';
+  if (isError) toast.textContent = msg;
   toast.style.opacity = '1';
   clearTimeout(toast._t);
-  toast._t = setTimeout(function() { toast.style.opacity = '0'; }, 2200);
+  toast._t = setTimeout(function() { toast.style.opacity = '0'; }, isError ? 9000 : 2200);
 }
 
 // ── Shared utility helpers ────────────────────────────────────────────────────
@@ -11655,8 +11776,13 @@ async function apiFetch(path, opts) {
     var text = await res.text().catch(() => res.statusText);
     // Handlers answer with `{ "error": "…" }`. Unwrap it so the message that
     // reaches a toast is the sentence the server wrote, not raw JSON.
-    try { var body = JSON.parse(text); if (body && body.error) text = body.error; } catch (_) {}
-    throw new Error(text || res.statusText);
+    var body = null;
+    try { body = JSON.parse(text); if (body && body.error) text = body.error; } catch (_) {}
+    // status and body stay on the error, so a caller can read a fact-check refusal's reason code.
+    var apiErr = new Error(text || res.statusText);
+    apiErr.status = res.status;
+    apiErr.body = body;
+    throw apiErr;
   }
   var ct = res.headers.get('content-type') || '';
   return ct.includes('application/json') ? res.json() : res.text();
@@ -14029,7 +14155,7 @@ async function approveAutoJob(jobId) {
     document.getElementById('autoInboxDetail').innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-muted);">Select an item to review</div>';
     loadAutoInbox();
     updateInboxBadge();
-  } catch (err) { showToast('Failed: ' + err.message); }
+  } catch (err) { if (!surfaceFactCheckRefusal(err.status, err.body)) showToast('Failed: ' + err.message); }
 }
 
 async function rejectAutoJob(jobId) {
@@ -14781,6 +14907,8 @@ async function viewArticleFromPipeline(itemId) {
   // renders an "Inline notes" panel above the body. No-op when the article
   // has no rejection comments with highlights attached.
   if (typeof applyArticleHighlights === 'function') applyArticleHighlights(item);
+  // Fact check panel above the body (full report for a signed-in user).
+  if (typeof renderFactCheckPanel === 'function') renderFactCheckPanel(item);
   document.getElementById('articleOutput').classList.add('visible');
   const emptyEl = document.getElementById('emptyState');
   if (emptyEl) emptyEl.style.display = 'none';
@@ -14862,12 +14990,17 @@ async function approveFromToolbar() {
       return;
     }
     const data = await r.json();
-    if (!r.ok) throw new Error(data.error || r.statusText);
+    if (!r.ok) {
+      const refused = surfaceFactCheckRefusal(r.status, data);
+      const err = new Error(data.error || r.statusText);
+      err.shown = refused;
+      throw err;
+    }
     if (typeof showToast === 'function') showToast('Approved');
     if (btn) btn.style.display = 'none';
     loadReviewRequestCard();
   } catch (e) {
-    alert('Approve failed: ' + e.message);
+    if (!e.shown) alert('Approve failed: ' + e.message);
     if (btn) {
       btn.disabled = false;
       btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:11px;height:11px;"><polyline points="20 6 9 17 4 12"/></svg> Approve';
@@ -14902,6 +15035,12 @@ async function approveCurrentArticle() {
         } catch(e) {}
         return;
       }
+      // A fact-check refusal is final: say why and stop. Do not fall through to the direct publish.
+      const jobErr = await res.json().catch(function() { return null; });
+      if (surfaceFactCheckRefusal(res.status, jobErr)) {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:11px;height:11px;"><polyline points="20 6 9 17 4 12"/></svg> Approve &amp; Publish'; }
+        return;
+      }
     }
     // Fallback: direct publish (for articles already in 'approved' state)
     const pubRes = await fetch('/api/publish', {
@@ -14917,7 +15056,7 @@ async function approveCurrentArticle() {
       if (wpBtn && data.wpPostUrl) { wpBtn.href = data.wpPostUrl; wpBtn.style.display = ''; }
     } else {
       const err = await pubRes.json();
-      showToast('Publish failed: ' + (err.error || 'Unknown error'));
+      if (!surfaceFactCheckRefusal(pubRes.status, err)) showToast('Publish failed: ' + (err.error || 'Unknown error'));
       if (btn) { btn.disabled = false; btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:11px;height:11px;"><polyline points="20 6 9 17 4 12"/></svg> Approve &amp; Publish'; }
     }
   } catch(err) {
@@ -15277,6 +15416,172 @@ function applyArticleHighlights(item) {
       mark.classList.add('highlight-pulse');
     });
   });
+}
+
+// ═══════════════════════════════════════════════════════════
+//  FACT CHECK PANEL — sits above the article body, like the comments panel.
+//  A signed-in user gets the full report (every check, quote and edit) and a
+//  "Run check again" button. A caller without a session gets only the verdict.
+//  The pure helpers (badge state, refusal text, stale hint) are in the
+//  FACTCHECK-UI block near contentApi.
+// ═══════════════════════════════════════════════════════════
+var FC_AREA_LABELS = { citation: 'Citation', numbers: 'Numbers', claims: 'Claims', title: 'Title', hero: 'Hero image' };
+var _fcItem = null;
+
+// SHA-256 as hex, the same text the server hashes (lib/factcheck/gate.js): UTF-8, null as ''.
+async function fcSha256Hex(s) {
+  var bytes = new TextEncoder().encode(String(s == null ? '' : s));
+  var buf = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.prototype.map.call(new Uint8Array(buf), function(b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+}
+
+function _fcCheckHtml(c) {
+  if (!c || typeof c !== 'object') return '';
+  var result = String(c.result || '');
+  var head = escapeHtml(FC_AREA_LABELS[c.area] || String(c.area || '')) + ' &middot; ' + escapeHtml(result) +
+    (c.defect ? ' &middot; defect ' + escapeHtml(String(c.defect)) : '');
+  return '<div class="fcp-item ' + escapeHtml(result) + '">' +
+    '<div class="fcp-item-head">' + head + '</div>' +
+    (c.detail ? '<div class="fcp-detail">' + escapeHtml(String(c.detail)) + '</div>' : '') +
+    (c.excerpt ? '<div class="fcp-quote"><b>Article text:</b> ' + escapeHtml(String(c.excerpt)) + '</div>' : '') +
+    (c.quote ? '<div class="fcp-quote"><b>Source quote:</b> ' + escapeHtml(String(c.quote)) + '</div>' : '') +
+  '</div>';
+}
+
+function _fcEditHtml(e, n) {
+  if (!e || typeof e !== 'object') return '';
+  return '<div class="fcp-item">' +
+    '<div class="fcp-item-head">Edit ' + (n + 1) + ' &middot; ' + escapeHtml(FC_AREA_LABELS[e.area] || String(e.area || '')) +
+      ' &middot; ' + (e.applied ? 'applied' : 'not applied') + '</div>' +
+    (e.before ? '<div class="fcp-before"><b>Before:</b> ' + escapeHtml(String(e.before)) + '</div>' : '') +
+    (e.after ? '<div class="fcp-after"><b>After:</b> ' + escapeHtml(String(e.after)) + '</div>' : '<div class="fcp-after"><b>After:</b> (removed)</div>') +
+    (e.reason ? '<div class="fcp-detail">' + escapeHtml(String(e.reason)) + '</div>' : '') +
+  '</div>';
+}
+
+function renderFactCheckPanel(item) {
+  var articleEl = document.getElementById('articleContent');
+  if (!articleEl || !articleEl.parentNode) return;
+  var prev = document.getElementById('factCheckPanel');
+  if (prev) prev.remove();
+  _fcItem = item || null;
+  if (!item || !item.id) return;
+
+  var fc = (item.factCheck && typeof item.factCheck === 'object') ? item.factCheck : null;
+  var full = !!(fc && Array.isArray(fc.checks));
+  var s = factCheckBadgeState(fc);
+  var panel = document.createElement('div');
+  panel.id = 'factCheckPanel';
+  panel.className = 'fc-' + s.state;
+
+  var when = fc && fc.checkedAt ? new Date(fc.checkedAt) : null;
+  var meta = [];
+  if (when && !isNaN(when.getTime())) meta.push('Checked ' + when.toLocaleString('en-GB'));
+  if (fc && fc.mode) meta.push('Mode: ' + fc.mode);
+  var head = '<div class="fcp-head"><span class="fcp-title">Fact check</span>' + factCheckBadgeHtml(item) +
+    (meta.length ? '<span class="fcp-meta">' + escapeHtml(meta.join(' · ')) + '</span>' : '') + '</div>';
+
+  // No session: the verdict only. The report holds source quotes.
+  if (!_currentUser) {
+    panel.innerHTML = head;
+    articleEl.parentNode.insertBefore(panel, articleEl);
+    return;
+  }
+
+  var body = '';
+  if (!fc) {
+    body += '<p class="fcp-reason">No fact check has run on this article.</p>';
+  } else {
+    var reasonText = (fc.verdict !== 'pass' && fc.reason) ? FACT_CHECK_REASON_TEXT[String(fc.reason)] : '';
+    if (reasonText) body += '<p class="fcp-reason">' + escapeHtml(reasonText) + '</p>';
+    body += '<div class="callout warning fcp-stale" hidden><div class="c-body"></div></div>';
+    if (fc.areas && typeof fc.areas === 'object') {
+      body += '<div class="fcp-areas">' + Object.keys(fc.areas).map(function(k) {
+        var v = String(fc.areas[k]);
+        return '<span class="fcp-area' + (v === 'checked' ? ' checked' : '') + '">' + escapeHtml(FC_AREA_LABELS[k] || k) + ': ' + escapeHtml(v.replace(/_/g, ' ')) + '</span>';
+      }).join('') + '</div>';
+    }
+    if (!full) {
+      body += '<p class="fcp-reason">The detail of this report is not loaded. Run the check again to see it.</p>';
+    } else {
+      var open = fc.checks.filter(function(c) { return c && c.result !== 'pass'; });
+      var passed = fc.checks.filter(function(c) { return c && c.result === 'pass'; });
+      if (open.length) body += '<div class="fcp-subhead">Checks to read (' + open.length + ')</div>' + open.map(_fcCheckHtml).join('');
+      if (passed.length) body += '<details><summary>Checks passed (' + passed.length + ')</summary>' + passed.map(_fcCheckHtml).join('') + '</details>';
+      if (!fc.checks.length) body += '<p class="fcp-reason">The report holds no checks.</p>';
+      if (fc.checksOmitted) body += '<p class="fcp-meta">' + escapeHtml(String(fc.checksOmitted)) + ' more checks are not shown.</p>';
+      if (Array.isArray(fc.edits) && fc.edits.length) {
+        body += '<div class="fcp-subhead">Edits (' + fc.edits.length + ')</div>' + fc.edits.map(_fcEditHtml).join('');
+      }
+      if (Array.isArray(fc.notes) && fc.notes.length) {
+        body += '<div class="fcp-subhead">Notes</div>' + fc.notes.map(function(n) { return '<div class="fcp-item note"><div class="fcp-detail">' + escapeHtml(String(n)) + '</div></div>'; }).join('');
+      }
+    }
+  }
+  if (isContentPlus()) {
+    body += '<div class="fcp-actions"><button type="button" class="btn btn-outline btn-sm" id="fcRunBtn">Run check again</button></div>';
+  }
+  body += '<div class="callout critical fcp-error" id="fcPanelError" role="alert" hidden><div class="c-body" id="fcPanelErrorText"></div></div>';
+  panel.innerHTML = head + body;
+  articleEl.parentNode.insertBefore(panel, articleEl);
+
+  var runBtn = panel.querySelector('#fcRunBtn');
+  if (runBtn) runBtn.addEventListener('click', function() { runFactCheckAgain(item.id); });
+
+  // A hint only: if the article changed after the check, say so and show "not checked".
+  if (full) {
+    factCheckStaleReason(item, fcSha256Hex).then(function(reason) {
+      if (!reason || document.getElementById('factCheckPanel') !== panel) return;
+      var st = factCheckBadgeState(fc, true);
+      panel.className = 'fc-' + st.state;
+      var badgeEl = panel.querySelector('.fc-badge');
+      if (badgeEl) { badgeEl.className = 'fc-badge fc-' + st.state; badgeEl.textContent = 'Fact check: ' + st.label; badgeEl.title = st.title; }
+      var stale = panel.querySelector('.fcp-stale');
+      var staleText = stale && stale.querySelector('.c-body');
+      if (stale && staleText) {
+        staleText.textContent = FACT_CHECK_REASON_TEXT[reason] || 'The article changed after the fact check. Run the fact check again.';
+        stale.hidden = false;
+      }
+    }).catch(function() {});
+  }
+}
+
+// "Run check again": POST /api/content/:id/fact-check with { force: true }. Without force the
+// server sends back a stored report and makes no new check.
+async function runFactCheckAgain(id) {
+  var btn = document.getElementById('fcRunBtn');
+  var box = document.getElementById('fcPanelError');
+  var txt = document.getElementById('fcPanelErrorText');
+  function fail(msg) {
+    if (txt) txt.textContent = msg;
+    if (box) box.hidden = false;
+    if (btn) { btn.disabled = false; btn.textContent = 'Run check again'; }
+  }
+  if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
+  if (box) box.hidden = true;
+  try {
+    var r = await fetch('/api/content/' + encodeURIComponent(id) + '/fact-check', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify({ force: true }),
+    });
+    var data = await r.json().catch(function() { return null; });
+    if (!r.ok || !data || !data.report) {
+      if (r.status === 401 || r.status === 403) handleAuthFailure(r.status, 'run the fact check');
+      fail(describeFactCheckRunError(r.status, data));
+      return;
+    }
+    // Read the item again, so the panel shows what is stored.
+    var item = null;
+    try {
+      var ir = await fetch('/api/content/' + encodeURIComponent(id), { credentials: 'same-origin' });
+      if (ir.ok) item = await ir.json();
+    } catch (e) {}
+    if (!item) item = Object.assign({}, _fcItem, { factCheck: data.report });
+    try { contentCache.refresh().catch(function() {}); } catch (e) {}
+    if (currentContentId === id) renderFactCheckPanel(item);
+  } catch (e) {
+    fail('The fact check did not run. Check your connection and try again.');
+  }
 }
 
 async function _ahResolveComment(articleId, rcIndex, isCurrentlyResolved) {
@@ -15710,7 +16015,7 @@ async function approveDirect(contentId) {
       if (idx >= 0) publishingQueue[idx] = { ...publishingQueue[idx], ...data };
       loadPipeline();
     } else {
-      alert('Approve failed: ' + (data.error || r.statusText));
+      if (!surfaceFactCheckRefusal(r.status, data)) alert('Approve failed: ' + (data.error || r.statusText));
       if (btn) { btn.disabled = false; btn.textContent = 'Approve'; }
     }
   } catch(e) {
@@ -18834,12 +19139,17 @@ async function reviewPopupApprove(contentId, btn) {
       return;
     }
     const d = await r.json();
-    if (!r.ok) throw new Error(d.error || r.statusText);
+    if (!r.ok) {
+      const refused = surfaceFactCheckRefusal(r.status, d);
+      const err = new Error(d.error || r.statusText);
+      err.shown = refused;
+      throw err;
+    }
     if (btn) { btn.textContent = '✓ Approved'; btn.style.opacity = '0.7'; }
     if (typeof showToast === 'function') showToast('Approved');
     loadReviewTasks();
   } catch (e) {
-    alert('Approve failed: ' + e.message);
+    if (!e.shown) alert('Approve failed: ' + e.message);
     if (btn) { btn.disabled = false; btn.textContent = '✓ Approve'; }
   }
 }
@@ -19434,6 +19744,7 @@ function renderListRow(item) {
     <input type="checkbox" class="pipeline-bulk-cb" ${checked} onchange="togglePipelineSelect('${item.id}', this.checked)" style="margin-right:8px;flex-shrink:0;cursor:pointer;" />
     <span class="pipeline-list-cat">${escapeHtml(catLabel)}</span>
     <span class="pipeline-list-title" title="${escapeHtml(item.title || '')}">${escapeHtml(item.title || 'Untitled')}${ruleSuffix}</span>
+    ${factCheckBadgeHtml(item)}
     <span class="pipeline-list-date">${dateStr}</span>
     <div class="pipeline-list-actions">
       <button class="btn btn-outline btn-xs" onclick="viewArticleFromPipeline('${item.id}')">View Article</button>
@@ -19574,7 +19885,7 @@ function renderKanbanCard(item) {
       <span class="kcard-cat">${escapeHtml(catLabel)}</span>
       <div class="kcard-title">${escapeHtml(item.title || 'Untitled')}</div>
       ${ruleChip}
-      ${badge}
+      ${badge}${factCheckBadgeHtml(item)}
       ${extra}
       <div class="kcard-meta">
         <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg>${wordCount} words</span>
@@ -19867,12 +20178,17 @@ async function sendForReview(contentId, urgent = false, reviewerIdsOverride = nu
       body: JSON.stringify({ contentId, requireAllApprovals: requireAll, urgent, reviewerIds }),
     });
     const data = await r.json();
-    if (!r.ok) throw new Error(data.error || r.statusText);
+    if (!r.ok) {
+      const refused = surfaceFactCheckRefusal(r.status, data);
+      const err = new Error(data.error || r.statusText);
+      err.shown = refused;
+      throw err;
+    }
     showAlert('generateAlert', `${urgent ? '⚠ URGENT reminder' : '✉ Review request'} sent to ${data.sent} reviewer${data.sent !== 1 ? 's' : ''}`, 'success');
     setTimeout(() => loadPipeline(), 600);
     setTimeout(() => loadReviewRequestCard(), 800);
   } catch (err) {
-    alert('Failed to send review: ' + err.message);
+    if (!err.shown) alert('Failed to send review: ' + err.message);
     if (btn) { btn.disabled = false; btn.textContent = 'Send for Review'; }
   }
 }
@@ -19936,6 +20252,8 @@ async function saveArticleEdits(replace) {
       // Re-apply reviewer highlights to the freshly-rendered body (so marks
       // return after editing), and offer a before/after view of the edit.
       if (typeof applyArticleHighlights === 'function') applyArticleHighlights(data);
+      // The edit changed the body, so the stored fact check may now be out of date.
+      if (typeof renderFactCheckPanel === 'function') renderFactCheckPanel(data);
       _lastEditDiff = { before: prevBody, after: newText, title: ((document.getElementById('articleTitleDisplay') || {}).textContent) || 'Article' };
       const alertEl = document.getElementById('generateAlert');
       if (alertEl) {
@@ -20673,7 +20991,12 @@ async function publishNow(contentId) {
       body: JSON.stringify({ contentId, fallbackHeroImageUrl }),
     });
     const data = await r.json();
-    if (!r.ok) throw new Error(data.error || r.statusText);
+    if (!r.ok) {
+      const refused = surfaceFactCheckRefusal(r.status, data);
+      const err = new Error(data.error || r.statusText);
+      err.shown = refused;
+      throw err;
+    }
 
     const publishedAt = new Date().toISOString();
     const existingChannels = (item && item.publishedChannels) || [];
@@ -20706,7 +21029,7 @@ async function publishNow(contentId) {
     );
     setTimeout(function() { loadPipeline(); }, 800);
   } catch (err) {
-    alert('Publish failed: ' + err.message);
+    if (!err.shown) alert('Publish failed: ' + err.message);
   }
 }
 
@@ -20790,7 +21113,12 @@ async function confirmSchedule() {
       body: JSON.stringify({ contentId: _schedContentId, scheduledAt: new Date(scheduledAt).toISOString() }),
     });
     const data = await r.json();
-    if (!r.ok) throw new Error(data.error || r.statusText);
+    if (!r.ok) {
+      const refused = surfaceFactCheckRefusal(r.status, data);
+      const err = new Error(data.error || r.statusText);
+      err.shown = refused;
+      throw err;
+    }
 
     // Sync to Google Calendar if toggled on
     if (_schedGcalOn) {
@@ -20805,7 +21133,7 @@ async function confirmSchedule() {
     showAlert('generateAlert', '📅 Post scheduled successfully', 'success');
     setTimeout(() => loadPipeline(), 600);
   } catch (err) {
-    alert('Scheduling failed: ' + err.message);
+    if (!err.shown) alert('Scheduling failed: ' + err.message);
     confirmBtn.disabled = false; confirmBtn.innerHTML = orig;
   }
 }
