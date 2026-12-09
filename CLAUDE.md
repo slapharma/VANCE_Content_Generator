@@ -89,6 +89,35 @@ behind it, so every view renders empty.
 - The gate lives in `lib/factcheck/`. It checks an article's citations, numbers, claims and title, and its hero image. The result is saved on the content item as `item.factCheck`.
 - Only the server writes `factCheck`. `PUT /api/content/:id` deletes any `factCheck` the client sends. `GET` returns the full report to a signed-in caller and the `slimFactCheck` form to anyone else, because the full report holds source quotes.
 - `verdict` is `pass` or `blocked` (`runFactCheck` in `gate.js`). `enforce.js` also accepts `corrected`, but only `correct.js` writes it, and no live code calls `correct.js`.
+- The check level comes from the whole item. `profileForItem` in `lib/factcheck/profiles.js` takes the strictest of three levels: the level of `item.category` (`profileFor`, map `CATEGORY_PROFILES`), the level of the section named by `item.wpCategorySlug`, and the level of the section named by `item.subCategory`. The report stores the level as `profile`.
+- Why the item and not only the category: `api/publish/index.js` picks the WordPress section from `item.wpCategorySlug` first, then from the category, and it adds `item.subCategory` as a second term. An editor can set all three fields. A level taken from the category alone would let a light category publish under the clinical-reviews section with no check.
+- `CATEGORY_WP_SLUGS` (`profiles.js`) maps each category to its WordPress slug. It must equal `CATEGORY_SLUG_MAP` in `api/publish/index.js`. `profiles-item.test.js` checks this.
+- A `wpCategorySlug` that is not a known section slug gives `strict`. A text `subCategory` that names a known section (by id, slug, or slug without its `content-` or `gastro-` prefix) takes that section's level. Free text changes nothing.
+- Check levels:
+  - `strict`: `clinical-reviews`, `white-papers`. Every area must be checked. Every fail blocks.
+  - `standard`: `industry-news`, `op-eds`. No source is needed. With a source, a conflict with the source blocks. Other problems become notes.
+  - `light`: `ibd-living`, `infographics`. Same as `standard`. A hero problem does not block.
+- Fail closed. A category that is not in `CATEGORY_PROFILES` gives `strict`. A missing category gives `strict`. So does `uncategorised`, the default for an item with no category.
+- Rule for new code: add a new category id to `CATEGORY_PROFILES` and to `CATEGORY_WP_SLUGS`. Until you do, the category is `strict`.
+- A run that could not be confirmed never passes. `runFactCheck` takes the no-source route for `standard` and `light` only when no `skipVerifierReason` is set. The fact-check endpoint skips the run when the source packet read throws, and saves a blocked report.
+- Rules by level (`softenChecks` in `profiles.js`). A fail blocks. A note does not block.
+  - No source: `strict` blocks with `no_source` when the packet kind is `none`. `standard` and `light` set the four text areas to `not_applicable`.
+  - Contradicted claim (`claims`, defect 2): fail in all three levels.
+  - Unsupported claim (`claims`, defect 3): `strict` fail. `standard` and `light` note.
+  - Study-design wording (`claims`, defect 5): `strict` fail. `standard` and `light` note.
+  - Number mismatch (`numbers`, defects 4 and 6): `strict` fail. `standard` and `light` note.
+  - Wrong citation (`citation`, defect 1): fail in all three levels. Citation checks run only when the source is a PubMed record.
+  - Wrong paper title (`title`, `wrong_paper`, defect 1): fail in all three levels.
+  - Overstated title (`title`, `overstated`, defect 2): `strict` fail. `standard` and `light` note.
+  - Hero not checked (`hero`, `not_checked`): `strict` and `standard` block. `light` ignores it.
+  - Hero violated (`hero` rules, defects 8, 9 and 10): `strict` and `standard` fail. `light` note.
+- `enforce.js` refuses a hero that was checked and failed, with `hero_failed`, in `strict` and `standard`. `light` accepts it.
+- `REPORT_VERSION` is `2`. A report with any other `version` is refused with `report_version`.
+- `reportMatchesItem` (`enforce.js`) refuses with `profile_missing` when the report has no `profile` string.
+- `reportMatchesItem` refuses with `profile_changed` when the report `profile` differs from `profileForItem(item)`. A change of category, `wpCategorySlug` or `subCategory` after the check therefore refuses the report. `evaluateFactCheck` returns that refusal.
+- `slimFactCheck` in `lib/factcheck/slim.js` also sends `profile`.
+- The Fact check panel shows `Check level: <profile>` in its header line, from `factCheckProfileText` in `index.html`. A report with no valid `profile` shows no line.
+- The screen's stale hint (`factCheckStaleReason` in `index.html`) does not compare `profile`. The server makes that check.
 - The mode is the KV key `vance:factcheck-mode` (`FACTCHECK_MODE_KEY` in `mode.js`):
   - `off`: the gate does not run. `POST /fact-check` answers 409 `fact_check_off`.
   - `shadow`: the gate runs and saves a report. `assertFactChecked` logs `[factcheck] would_block` and never refuses.
@@ -98,7 +127,7 @@ behind it, so every view renders empty.
 - Rule for new code: every path that moves a content item to `in_review`, `approved`, `scheduled` or `published` calls `assertFactChecked(item, { target })` before its KV write, its email and its publish call.
 - `lib/factcheck/status-writers.test.js` scans `api/` and `lib/` for status strings and `content:` writes. Each file it finds must be listed as `GATED` (it must import `enforce.js` and call `assertFactChecked(` or `chooseFactCheckRoute(`) or as `exempt` with a reason. A new writer fails the test until it is listed.
 - The test cannot see a second branch in a gated file that writes without the call, because it checks only that the call text exists. It also cannot see a write whose key is built in a variable, and it skips test files. Its header comment lists the limits.
-- A stored report is stale when `reportMatchesItem` (`enforce.js`) finds a change in the body (`bodyHash`), the title (`titleHash`), the excerpt (`excerptHash`), the category (`category`), the hero image address (`heroSrcHash`) or the hero category (`hero.category`). It also refuses a report with no hero part and a report whose `version` is not `REPORT_VERSION`. The excerpt hash proves only that the excerpt did not change after the check: no check reads the excerpt text. A new item field that reaches WordPress needs a hash here too.
+- A stored report is stale when `reportMatchesItem` (`enforce.js`) finds a change in the body (`bodyHash`), the title (`titleHash`), the excerpt (`excerptHash`), the category (`category`), the check level (`profile`), the hero image address (`heroSrcHash`) or the hero category (`hero.category`). It also refuses a report with no hero part, a report with no `profile`, and a report whose `version` is not `REPORT_VERSION`. The excerpt hash proves only that the excerpt did not change after the check: no check reads the excerpt text. A new item field that reaches WordPress needs a hash here too.
 - Endpoint: `POST /api/content/:id/fact-check` (`api/content/[id]/fact-check.js`). Roles: `admin` or `content`. It runs the text gate and the hero check on the stored source packet and writes `factCheck` only. It never changes status, title, body or hero. Body `{"force": true}` runs the checks again. Without `force`, a stored report that matches the item and whose `reason` is not `not_checked` returns with `cached: true` and no model call.
 - Tests: `package.json` has no test script. Run `node --test` from the repo root (`engines`: Node 24.x). `node --test` reads its arguments as globs, so escape a `[` in a path: `node --test "api/review/[[]token].edge.test.js"`. Unescaped, the pattern matches no file, zero tests run and the exit code is 0.
 - State: no non-test code writes `vance:factcheck-mode`, so the mode in use is whatever the KV value holds. `correct.js` is called only by `scripts/factcheck-eval.mjs` and tests.

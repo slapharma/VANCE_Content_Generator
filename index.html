@@ -5843,6 +5843,8 @@ var FACT_CHECK_REASON_TEXT = {
   title_changed: 'The title changed after the fact check. Run the fact check again.',
   excerpt_changed: 'The excerpt changed after the fact check. Run the fact check again.',
   category_changed: 'The category changed after the fact check. Run the fact check again.',
+  profile_changed: 'The check level of this category changed after the fact check. Run the fact check again.',
+  profile_missing: 'The fact check report is incomplete. Run the fact check again.',
   hero_changed: 'The hero image changed after the fact check. Run the fact check again.',
   hero_category_changed: 'The category changed after the hero image check. Run the fact check again.',
   hero_not_checked: 'The hero image was not checked. Run the fact check again.',
@@ -5901,6 +5903,12 @@ function factCheckBadgeState(fc, stale) {
     return { state: 'blocked', label: 'blocked', title: FACT_CHECK_REASON_TEXT[reason] || 'The fact check found a problem' };
   }
   return none('The fact check has no valid result');
+}
+
+// One short line for the panel: the check level of the stored report. Empty for an old report.
+function factCheckProfileText(fc) {
+  var p = fc && typeof fc === 'object' ? fc.profile : null;
+  return (p === 'strict' || p === 'standard' || p === 'light') ? 'Check level: ' + p : '';
 }
 
 function factCheckBadgeHtml(item, stale) {
@@ -15478,6 +15486,8 @@ function renderFactCheckPanel(item) {
   var meta = [];
   if (when && !isNaN(when.getTime())) meta.push('Checked ' + when.toLocaleString('en-GB'));
   if (fc && fc.mode) meta.push('Mode: ' + fc.mode);
+  var levelText = factCheckProfileText(fc);
+  if (levelText) meta.push(levelText);
   var head = '<div class="fcp-head"><span class="fcp-title">Fact check</span>' + factCheckBadgeHtml(item) +
     (meta.length ? '<span class="fcp-meta">' + escapeHtml(meta.join(' · ')) + '</span>' : '') + '</div>';
 
