@@ -84,19 +84,25 @@ export async function handler(req, res, { store = kv, currentUser = getCurrentUs
 
   const startedAt = Date.now();
   let packet = null;
+  let packetReadFailed = false;
   try {
     packet = await loadSourcePacket(id, store);
   } catch {
-    packet = null; // a missing packet gives a blocked report, never a pass
+    // The read failed, so the source may exist. A standard or light item must not pass as "no source":
+    // skip the run and fall through to the blocked report below.
+    packet = null;
+    packetReadFailed = true;
   }
 
   let ran = false;
-  try {
-    await runShadowFactCheck({ content: item, packet, generatorModel: item.model, runStartedAt: startedAt, fetchFn, kvClient: store, verify });
-    await runShadowHeroCheck({ content: item, runStartedAt: startedAt, fetchFn, kvClient: store, verify: visionVerify, resolveHost });
-    ran = true;
-  } catch {
-    ran = false; // both functions catch their own errors, so this is a backstop
+  if (!packetReadFailed) {
+    try {
+      await runShadowFactCheck({ content: item, packet, generatorModel: item.model, runStartedAt: startedAt, fetchFn, kvClient: store, verify });
+      await runShadowHeroCheck({ content: item, runStartedAt: startedAt, fetchFn, kvClient: store, verify: visionVerify, resolveHost });
+      ran = true;
+    } catch {
+      ran = false; // both functions catch their own errors, so this is a backstop
+    }
   }
 
   // Confirm what is in storage. The report must be from this run and for the item as it is now.
