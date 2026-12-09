@@ -11819,19 +11819,28 @@ function loadAutomation() {
   updateInboxBadge();
 }
 
+var _showArchivedRules = false;
+
 async function loadAutoRules() {
   var list = document.getElementById('autoRulesList');
   if (!list) return;
   list.innerHTML = '<p style="color:var(--text-muted);text-align:center;padding:20px 0;">Loading rules...</p>';
   try {
-    var rules = await apiFetch('/api/automation/rules');
-    if (!rules || !rules.length) {
+    var allRules = await apiFetch('/api/automation/rules');
+    if (!allRules || !allRules.length) {
       list.innerHTML = '<p style="color:var(--text-muted);text-align:center;padding:40px 0;">No automation rules yet. Click <strong>+ New Rule</strong> to get started.</p>';
       return;
     }
+    // Archived rules are hidden unless the user switches them on.
+    var archivedCount = allRules.filter(function(r) { return r.archived; }).length;
+    var rules = _showArchivedRules ? allRules : allRules.filter(function(r) { return !r.archived; });
+    var archivedToggle = archivedCount
+      ? '<div style="text-align:right;"><a href="#" onclick="event.preventDefault();_showArchivedRules=!_showArchivedRules;loadAutoRules();" style="font-size:0.75rem;font-weight:700;color:var(--vance-dark);text-decoration:underline;">' +
+          (_showArchivedRules ? 'Hide archived' : 'Show archived (' + archivedCount + ')') + '</a></div>'
+      : '';
 
     // Group rules by category, following the canonical CATEGORIES order
-    var html = '';
+    var html = archivedToggle;
     var assigned = new Set();
     CATEGORIES.forEach(function(cat) {
       var catRules = rules.filter(function(r) { return r.category === cat.id; });
@@ -11883,9 +11892,10 @@ function renderRuleCard(rule) {
         : '');
 
   return '<div class="auto-rule-card" id="ruleCard-' + escHtml(rule.id) + '">' +
-    '<div class="auto-rule-dot ' + (rule.enabled ? 'enabled' : 'disabled') + '" title="' + (rule.enabled ? 'Active' : 'Paused') + '"></div>' +
+    '<div class="auto-rule-dot ' + (rule.enabled ? 'enabled' : 'disabled') + '" title="' + (rule.archived ? 'Archived' : (rule.enabled ? 'Active' : 'Paused')) + '"></div>' +
     '<div class="auto-rule-info">' +
-      '<div class="auto-rule-name">' + escHtml(rule.name) + subCatBadge + '</div>' +
+      '<div class="auto-rule-name">' + escHtml(rule.name) + subCatBadge +
+        (rule.archived ? '<span style="' + badgeBase + 'background:#6b7280;">Archived</span>' : '') + '</div>' +
       '<div class="auto-rule-meta">' + escHtml(rule.category) + ' &middot; ' + triggerLabel + ' &middot; ' +
         '<a href="#" onclick="event.preventDefault();openSourcesFilesModal(\'' + rId + '\',\'' + rName + '\');" style="color:var(--vance-dark);font-weight:700;text-decoration:underline;">' +
           sources.length + ' source' + (sources.length !== 1 ? 's' : '') +
@@ -11900,11 +11910,13 @@ function renderRuleCard(rule) {
         '</a></div>' +
     '</div>' +
     '<div class="auto-rule-actions">' +
-      '<button style="' + btnStyle + '" title="' + (rule.enabled ? 'Pause rule' : 'Resume rule') + '" onclick="toggleAutoRule(\'' + rId + '\',' + (!rule.enabled) + ')">' + (rule.enabled ? '&#9646;&#9646;' : '&#9654;') + '</button>' +
-      '<button style="' + btnStyle + 'color:var(--vance-primary);border-color:var(--vance-primary);" title="Run now" onclick="runRuleNow(\'' + rId + '\')">&#9654; Run</button>' +
+      (rule.archived ? '' :
+        '<button style="' + btnStyle + '" title="' + (rule.enabled ? 'Pause rule' : 'Resume rule') + '" onclick="toggleAutoRule(\'' + rId + '\',' + (!rule.enabled) + ')">' + (rule.enabled ? '&#9646;&#9646;' : '&#9654;') + '</button>' +
+        '<button style="' + btnStyle + 'color:var(--vance-primary);border-color:var(--vance-primary);" title="Run now" onclick="runRuleNow(\'' + rId + '\')">&#9654; Run</button>') +
       '<button style="' + btnStyle + 'color:var(--vance-dark);border-color:var(--vance-dark);" title="View generated articles" onclick="viewRuleGenerated(\'' + rId + '\',\'' + rName + '\')">&#128203; Generated</button>' +
       '<button style="' + btnStyle + '" title="Clone rule" onclick="cloneAutoRule(\'' + rId + '\')">&#10697;</button>' +
       '<button style="' + btnStyle + '" title="Edit rule" onclick="openRuleWizard(\'' + rId + '\')">&#9998;</button>' +
+      '<button style="' + btnStyle + '" title="' + (rule.archived ? 'Restore rule (stays paused)' : 'Archive rule (pauses it and hides it)') + '" onclick="archiveAutoRule(\'' + rId + '\',' + (!rule.archived) + ')">' + (rule.archived ? '&#8617; Restore' : '&#128451; Archive') + '</button>' +
       '<button style="' + btnStyle + 'color:#ef4444;border-color:#ef4444;" title="Delete rule" onclick="deleteAutoRuleConfirm(\'' + rId + '\',\'' + rName + '\')">&#128465;</button>' +
     '</div>' +
   '</div>';
@@ -11915,6 +11927,17 @@ async function toggleAutoRule(id, enabled) {
     await apiFetch('/api/automation/rules/' + id, { method: 'PATCH', body: JSON.stringify({ enabled: enabled }) });
     loadAutoRules();
   } catch (err) { showToast('Failed to update rule: ' + err.message); }
+}
+
+// Archive pauses the rule (enabled:false) and hides it from the default list.
+// Restore clears the flag but leaves the rule paused, so it never restarts by surprise.
+async function archiveAutoRule(id, archived) {
+  try {
+    var body = archived ? { archived: true, enabled: false } : { archived: false };
+    await apiFetch('/api/automation/rules/' + id, { method: 'PATCH', body: JSON.stringify(body) });
+    loadAutoRules();
+    showToast(archived ? 'Rule archived' : 'Rule restored (paused)');
+  } catch (err) { showToast('Archive failed: ' + err.message); }
 }
 
 async function cloneAutoRule(id) {
@@ -19334,7 +19357,7 @@ function loadDashboard() {
   fetch('/api/automation/rules').then(function(r) { return r.ok ? r.json() : []; }).then(function(rules) {
     var list = Array.isArray(rules) ? rules : [];
     var el = document.getElementById('metricAutomations');
-    if (el) el.textContent = list.length;
+    if (el) el.textContent = list.filter(function(r) { return !r.archived; }).length;
   }).catch(function() {});
 
   // Load review-tasks panel (replaces former automation sequences widget)
