@@ -240,3 +240,64 @@ test('GET by a caller who is not signed in is given the small form when getCurre
   assert.deepEqual(out.body.factCheck, { verdict: 'blocked', reason: 'checks_failed', mode: 'shadow', checkedAt: null, counts: { pass: 0, fail: 1, note: 0 } });
   assert.equal(out.body.title, 'Live article');
 });
+
+// ── The archive flag is written by POST /api/content/archive only ───────────
+//
+// A PUT must not set or clear `archived`. Each test checks the record that was written.
+
+const ARCHIVED_AT = '2026-12-10T08:00:00.000Z';
+const ARCHIVED_ITEM = { ...ITEM, archived: true, archivedAt: ARCHIVED_AT };
+
+test('PUT cannot archive a post: a client archived true is not written', async () => {
+  const store = mockStore(ITEM);
+  const { res } = mockRes();
+  await handler({ method: 'PUT', query: { id: 'c1' }, headers: {}, body: { title: 'Edited', archived: true, archivedAt: '2026-12-16T09:00:00.000Z' } },
+                res, { store, currentUser: editor });
+  const saved = store.writes.find(w => w[0] === 'set')[2];
+  assert.equal(saved.title, 'Edited');
+  assert.equal(saved.archived, undefined);
+  assert.equal(saved.archivedAt, undefined);
+});
+
+test('PUT cannot restore a post: a client archived false leaves the stored archive as it was', async () => {
+  const store = mockStore(ARCHIVED_ITEM);
+  const { res } = mockRes();
+  await handler({ method: 'PUT', query: { id: 'c1' }, headers: {}, body: { title: 'Edited', archived: false, archivedAt: null } },
+                res, { store, currentUser: editor });
+  const saved = store.writes.find(w => w[0] === 'set')[2];
+  assert.equal(saved.title, 'Edited');
+  assert.equal(saved.archived, true);
+  assert.equal(saved.archivedAt, ARCHIVED_AT);
+});
+
+test('a PUT that changes only the title keeps the archive', async () => {
+  const store = mockStore(ARCHIVED_ITEM);
+  const { res } = mockRes();
+  await handler({ method: 'PUT', query: { id: 'c1' }, headers: {}, body: { title: 'Edited' } },
+                res, { store, currentUser: editor });
+  const saved = store.writes.find(w => w[0] === 'set')[2];
+  assert.equal(saved.archived, true);
+  assert.equal(saved.archivedAt, ARCHIVED_AT);
+});
+
+test('a PUT that sends the status the post already has keeps the archive', async () => {
+  const store = mockStore(ARCHIVED_ITEM);
+  const { res } = mockRes();
+  await handler({ method: 'PUT', query: { id: 'c1' }, headers: {}, body: { status: 'published' } },
+                res, { store, currentUser: editor });
+  const saved = store.writes.find(w => w[0] === 'set')[2];
+  assert.equal(saved.archived, true);
+  assert.equal(saved.archivedAt, ARCHIVED_AT);
+});
+
+test('a status change ends the archive: moving an archived post to trash clears the flag', async () => {
+  const store = mockStore(ARCHIVED_ITEM);
+  const { res, out } = mockRes();
+  await handler({ method: 'PUT', query: { id: 'c1' }, headers: {}, body: { status: 'trash' } },
+                res, { store, currentUser: editor });
+  assert.notEqual(out.code, 400);
+  const saved = store.writes.find(w => w[0] === 'set')[2];
+  assert.equal(saved.status, 'trash');
+  assert.equal(saved.archived, false);
+  assert.equal(saved.archivedAt, null);
+});
