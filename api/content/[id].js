@@ -48,8 +48,11 @@ export async function handler(req, res, { store = kv, currentUser = getCurrentUs
     // The full fact-check report holds verbatim source quotes. This route has no sign-in, so a
     // caller who is not signed in gets the small form. Every other field is unchanged.
     const reader = await currentUser(req).catch(() => null);
-    if (reader || !item.factCheck) return res.json(item);
-    return res.json({ ...item, factCheck: slimFactCheck(item.factCheck, item) });
+    if (reader) return res.json(item);
+    // The history names who ran and approved each step, so it is for signed-in users only.
+    const { factCheckHistory: _history, ...open } = item;
+    if (!item.factCheck) return res.json(open);
+    return res.json({ ...open, factCheck: slimFactCheck(item.factCheck, item) });
   }
 
   if (req.method === 'PUT') {
@@ -69,6 +72,8 @@ export async function handler(req, res, { store = kv, currentUser = getCurrentUs
     const updates = { ...req.body };
     // The fact-check report is written by the server only. A client must not set, forge or clear it.
     delete updates.factCheck;
+    // The same for the fact-check history: only the server writes it (lib/factcheck/history.js).
+    delete updates.factCheckHistory;
     if (updates.status && updates.status !== item.status) {
       try {
         applyStatusTransition(item.status, updates.status);

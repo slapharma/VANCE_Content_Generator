@@ -5939,6 +5939,107 @@ async function factCheckStaleReason(item, hashFn) {
     return null;
   } catch (e) { return null; }
 }
+
+// ── The found, fixed, rechecked loop ──────────────────────────────────────────
+// The server writes item.factCheckHistory (lib/factcheck/history.js). This code only reads it.
+var FC_HISTORY_TYPES = ['check', 'fix_proposed', 'fix_blocked', 'fix_applied', 'fix_rejected'];
+var FC_LOOP_TEXT = {
+  not_checked: 'Not checked',
+  problems_found: 'Problems found',
+  fix_proposed: 'Fix proposed: it waits for your decision',
+  fixed_and_passed: 'Fixed and passed',
+  passed_first: 'Passed first time'
+};
+
+// Mirrors loopStatus in lib/factcheck/history.js. A test runs both on the same histories.
+function factCheckLoopStatus(history, nowMs) {
+  var list = Array.isArray(history) ? history.filter(function (e) { return e && typeof e === 'object' && FC_HISTORY_TYPES.indexOf(e.type) >= 0; }) : [];
+  var checks = list.filter(function (e) { return e.type === 'check'; });
+  if (!checks.length) return 'not_checked';
+  var last = list[list.length - 1];
+  var lastCheck = checks[checks.length - 1];
+  var now = typeof nowMs === 'number' ? nowMs : Date.now();
+  if (last.type === 'fix_proposed') {
+    var exp = Date.parse(last.expiresAt);
+    if (isFinite(exp) && exp > now && lastCheck.verdict === 'blocked') return 'fix_proposed';
+  }
+  if (lastCheck.verdict === 'blocked') return 'problems_found';
+  var failedBefore = checks.slice(0, -1).some(function (c) { return c.verdict === 'blocked' && c.bodyHash && c.bodyHash !== lastCheck.bodyHash; });
+  return failedBefore ? 'fixed_and_passed' : 'passed_first';
+}
+
+// One sentence when the fixer cannot act on this report, or '' when it can try. This is only a hint
+// for the screen: the server (planCorrection in lib/factcheck/correct.js) decides and answers with its reason.
+function factCheckFixBlocker(fc) {
+  if (!fc || typeof fc !== 'object' || fc.verdict !== 'blocked') return '';
+  if (fc.reason === 'not_checked') return 'The check did not finish. Run the check again first.';
+  if (fc.reason === 'no_source') return 'The article has no source. Add a source, then run the check again.';
+  var fails = (Array.isArray(fc.checks) ? fc.checks : []).filter(function (c) { return c && c.result === 'fail'; });
+  if (fails.some(function (c) { return c.area === 'hero'; })) return 'The hero image failed the check. A person must replace the image.';
+  if (fails.some(function (c) { return c.area === 'title' && c.defect === 1; })) return 'The title is about a different paper than the source. A person must fix this.';
+  if (fails.some(function (c) { return c.id === 'citation.author' || c.id === 'citation.journal_year'; })) return 'The article cites a different paper than the source. A person must fix this.';
+  return '';
+}
+
+var FC_FIX_ERROR_TEXT = {
+  fact_check_off: 'The fact check is switched off. Ask an admin to switch it on.',
+  no_current_report: 'The article changed after the check, or it has no report. Run the check again first.',
+  nothing_to_fix: 'The last check passed. There is nothing to fix.',
+  proposal_in_progress: 'A fix is already being prepared for this article. Wait a minute, then try again.',
+  source_unreadable: 'The source record could not be read. Try again.',
+  proposal_failed: 'The fix could not be prepared. Try again.',
+  confirmation_required: 'Confirm that you read the edits.',
+  no_proposal: 'There is no fix proposal for this article. Propose the fixes again.',
+  proposal_expired: 'The fix proposal expired. Propose the fixes again.',
+  proposal_stale: 'The article settings changed after the proposal (for example the category or the excerpt). Propose the fixes again.',
+  removals_need_confirmation: 'Confirm the removal of the sentences first.',
+  text_changed: 'The article changed after the check. The fix was not applied. Run the check again.',
+  applied_report_stale: 'The fix was written, but its report does not match the text. Run the check again.',
+  item_gone: 'The article was not found.',
+  not_applied: 'The fix was not applied.',
+  incomplete_result: 'The fix was not applied.',
+  not_corrected: 'The fix was not applied.'
+};
+
+function describeFactCheckFixError(status, json) {
+  if (status === 401) return 'Your session has expired. Sign in again.';
+  if (status === 403) return 'Your role cannot change the fact check.';
+  if (status === 404 && !(json && json.error === 'no_proposal')) return 'The article was not found.';
+  var code = json && typeof json.error === 'string' ? json.error.replace(/[^a-z_]/g, '').slice(0, 40) : '';
+  return FC_FIX_ERROR_TEXT[code] || 'The fix did not work. Try again.';
+}
+
+function factCheckHistoryLine(e) {
+  if (!e || typeof e !== 'object') return '';
+  var n = function (v) { return Number.isInteger(v) ? v : 0; };
+  if (e.type === 'check') {
+    if (e.verdict === 'pass') return 'Check passed';
+    if (e.reason === 'not_checked') return 'Check did not finish';
+    var f = Array.isArray(e.failed) ? e.failed.length : 0;
+    return 'Check found ' + f + ' problem' + (f === 1 ? '' : 's');
+  }
+  if (e.type === 'fix_proposed') return 'Fix proposed: ' + n(e.edits) + ' edit(s), ' + n(e.removals) + ' removal(s)';
+  if (e.type === 'fix_blocked') return 'No fix could be proposed' + (e.reason ? ': ' + e.reason : '');
+  if (e.type === 'fix_applied') return 'Fix approved and applied: ' + n(e.edits) + ' edit(s), ' + n(e.removals) + ' removal(s)';
+  if (e.type === 'fix_rejected') return 'Fix proposal rejected';
+  return '';
+}
+
+// The history as a list, oldest first: found, fixed, rechecked, with time and name.
+function factCheckTimelineHtml(history) {
+  var list = Array.isArray(history) ? history : [];
+  var rows = list.map(function (e) {
+    var line = factCheckHistoryLine(e);
+    if (!line) return '';
+    var when = e.at ? new Date(e.at) : null;
+    var meta = [];
+    if (when && !isNaN(when.getTime())) meta.push(when.toLocaleString('en-GB'));
+    if (e.actor) meta.push(String(e.actor));
+    return '<li class="fcp-tl-' + escapeHtml(String(e.type)) + '"><span class="fcp-tl-text">' + escapeHtml(line) + '</span>' +
+      (meta.length ? ' <span class="fcp-meta">' + escapeHtml(meta.join(' · ')) + '</span>' : '') + '</li>';
+  }).filter(Boolean);
+  return rows.length ? '<ol class="fcp-timeline">' + rows.join('') + '</ol>' : '';
+}
 // FACTCHECK-UI-END
 
 // Show a fact-check refusal as an error toast. Returns true when the response was one, so a
@@ -15479,11 +15580,14 @@ function _fcCheckHtml(c) {
   '</div>';
 }
 
-function _fcEditHtml(e, n) {
+// `proposed` is true for the review of a fix that waits for a decision: the edit is not applied yet,
+// and an edit that removes a sentence is marked, because it needs its own confirmation.
+function _fcEditHtml(e, n, proposed) {
   if (!e || typeof e !== 'object') return '';
-  return '<div class="fcp-item">' +
+  var removal = proposed && e.area !== 'citation' && e.after === '';
+  return '<div class="fcp-item' + (removal ? ' fcp-removal' : '') + '">' +
     '<div class="fcp-item-head">Edit ' + (n + 1) + ' &middot; ' + escapeHtml(FC_AREA_LABELS[e.area] || String(e.area || '')) +
-      ' &middot; ' + (e.applied ? 'applied' : 'not applied') + '</div>' +
+      ' &middot; ' + (proposed ? (removal ? 'removes the sentence' : 'proposed') : (e.applied ? 'applied' : 'not applied')) + '</div>' +
     (e.before ? '<div class="fcp-before"><b>Before:</b> ' + escapeHtml(String(e.before)) + '</div>' : '') +
     (e.after ? '<div class="fcp-after"><b>After:</b> ' + escapeHtml(String(e.after)) + '</div>' : '<div class="fcp-after"><b>After:</b> (removed)</div>') +
     (e.reason ? '<div class="fcp-detail">' + escapeHtml(String(e.reason)) + '</div>' : '') +
@@ -15522,6 +15626,12 @@ function renderFactCheckPanel(item) {
   }
 
   var body = '';
+  // The loop: found, fixed, rechecked. Items checked before the history existed have none yet.
+  var history = Array.isArray(item.factCheckHistory) ? item.factCheckHistory : [];
+  var loop = factCheckLoopStatus(history);
+  if (history.length) {
+    body += '<p class="fcp-loop fcp-loop-' + escapeHtml(loop) + '"><b>' + escapeHtml(FC_LOOP_TEXT[loop]) + '</b></p>' + factCheckTimelineHtml(history);
+  }
   if (!fc) {
     body += '<p class="fcp-reason">No fact check has run on this article.</p>';
   } else {
@@ -15551,8 +15661,14 @@ function renderFactCheckPanel(item) {
       }
     }
   }
+  var fixBlocker = (fc && fc.verdict === 'blocked') ? factCheckFixBlocker(fc) : '';
+  var canFix = isContentPlus() && !!fc && fc.verdict === 'blocked' && !fixBlocker && full;
+  if (isContentPlus() && fixBlocker) body += '<p class="fcp-reason">' + escapeHtml(fixBlocker) + '</p>';
+  body += '<div id="fcFixReview"></div>';
   if (isContentPlus()) {
-    body += '<div class="fcp-actions"><button type="button" class="btn btn-outline btn-sm" id="fcRunBtn">Run check again</button></div>';
+    body += '<div class="fcp-actions">' +
+      (canFix ? '<button type="button" class="btn btn-navy btn-sm" id="fcFixBtn">Propose fixes</button>' : '') +
+      '<button type="button" class="btn btn-outline btn-sm" id="fcRunBtn">Run check again</button></div>';
   }
   body += '<div class="callout critical fcp-error" id="fcPanelError" role="alert" hidden><div class="c-body" id="fcPanelErrorText"></div></div>';
   panel.innerHTML = head + body;
@@ -15560,6 +15676,10 @@ function renderFactCheckPanel(item) {
 
   var runBtn = panel.querySelector('#fcRunBtn');
   if (runBtn) runBtn.addEventListener('click', function() { runFactCheckAgain(item.id); });
+  var fixBtn = panel.querySelector('#fcFixBtn');
+  if (fixBtn) fixBtn.addEventListener('click', function() { proposeFactCheckFix(item.id); });
+  // A proposal from an earlier visit is still waiting: show it for review.
+  if (canFix && loop === 'fix_proposed') viewFactCheckProposal(item.id);
 
   // A hint only: if the article changed after the check, say so and show "not checked".
   if (full) {
@@ -15614,6 +15734,120 @@ async function runFactCheckAgain(id) {
     if (currentContentId === id) renderFactCheckPanel(item);
   } catch (e) {
     fail('The fact check did not run. Check your connection and try again.');
+  }
+}
+
+// ── Fact check fixes: the model proposes, a person approves, the server applies ──
+// POST /api/content/:id/fact-check-correct. Nothing is written to the article until "Apply fixes".
+function _fcShowError(msg) {
+  var box = document.getElementById('fcPanelError');
+  var txt = document.getElementById('fcPanelErrorText');
+  if (txt) txt.textContent = msg;
+  if (box) box.hidden = !msg;
+}
+
+async function _fcFixPost(id, payload) {
+  var r = await fetch('/api/content/' + encodeURIComponent(id) + '/fact-check-correct', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+    body: JSON.stringify(payload),
+  });
+  var data = await r.json().catch(function() { return null; });
+  if (r.status === 401 || r.status === 403) handleAuthFailure(r.status, 'change the fact check');
+  return { r: r, data: data };
+}
+
+async function proposeFactCheckFix(id) {
+  var btn = document.getElementById('fcFixBtn');
+  _fcShowError('');
+  if (btn) { btn.disabled = true; btn.textContent = 'Preparing fixes… this can take a few minutes'; }
+  try {
+    var out = await _fcFixPost(id, { action: 'propose' });
+    if (!out.r.ok || !out.data) { _fcShowError(describeFactCheckFixError(out.r.status, out.data)); return; }
+    if (out.data.blocked || !out.data.proposal) {
+      // No proposal was saved. The history has the entry, so draw the panel again, then say why.
+      if (currentContentId === id) await viewArticleFromPipeline(id);
+      _fcShowError('No fix could be proposed' + (out.data.reason ? ': ' + String(out.data.reason) : '.') + ' Edit the article by hand, then run the check again.');
+      return;
+    }
+    renderFactCheckProposal(id, out.data.proposal);
+  } catch (e) {
+    _fcShowError('The fix did not work. Check your connection and try again.');
+  } finally {
+    var again = document.getElementById('fcFixBtn');
+    if (again) { again.disabled = false; again.textContent = 'Propose fixes'; }
+  }
+}
+
+// A proposal from an earlier visit: ask the server for it again. A miss is silent (it expired).
+async function viewFactCheckProposal(id) {
+  try {
+    var out = await _fcFixPost(id, { action: 'view' });
+    if (out.r.ok && out.data && out.data.proposal && currentContentId === id) renderFactCheckProposal(id, out.data.proposal);
+  } catch (e) {}
+}
+
+function renderFactCheckProposal(id, p) {
+  var host = document.getElementById('fcFixReview');
+  if (!host || !p || !Array.isArray(p.edits)) return;
+  var removals = Number.isInteger(p.removals) ? p.removals : 0;
+  var exp = p.expiresAt ? new Date(p.expiresAt) : null;
+  host.innerHTML =
+    '<div class="fcp-subhead">Proposed fixes (' + p.edits.length + ')</div>' +
+    '<p class="fcp-meta">Nothing has changed in the article yet.' + (exp && !isNaN(exp.getTime()) ? ' This proposal expires ' + escapeHtml(exp.toLocaleString('en-GB')) + '.' : '') + '</p>' +
+    p.edits.map(function(e, n) { return _fcEditHtml(e, n, true); }).join('') +
+    '<label class="fcp-confirm"><input type="checkbox" id="fcFixRead"> I read every edit above.</label>' +
+    (removals ? '<label class="fcp-confirm"><input type="checkbox" id="fcFixRemovals"> I approve the removal of ' + removals + ' sentence' + (removals === 1 ? '' : 's') + '.</label>' : '') +
+    '<div class="fcp-actions"><button type="button" class="btn btn-navy btn-sm" id="fcFixApply" disabled>Apply fixes</button>' +
+    '<button type="button" class="btn btn-outline btn-sm" id="fcFixReject">Reject</button></div>';
+  var read = host.querySelector('#fcFixRead');
+  var rem = host.querySelector('#fcFixRemovals');
+  var apply = host.querySelector('#fcFixApply');
+  var sync = function() { apply.disabled = !(read.checked && (!removals || (rem && rem.checked))); };
+  read.addEventListener('change', sync);
+  if (rem) rem.addEventListener('change', sync);
+  apply.addEventListener('click', function() { applyFactCheckFix(id, removals); });
+  host.querySelector('#fcFixReject').addEventListener('click', function() { rejectFactCheckFix(id); });
+}
+
+async function applyFactCheckFix(id, removals) {
+  var apply = document.getElementById('fcFixApply');
+  _fcShowError('');
+  if (apply) { apply.disabled = true; apply.textContent = 'Applying…'; }
+  try {
+    var payload = { action: 'apply', confirm: true };
+    if (removals) payload.confirmRemovals = true;
+    var out = await _fcFixPost(id, payload);
+    if (!out.r.ok || !out.data || !out.data.applied) {
+      _fcShowError(describeFactCheckFixError(out.r.status, out.data));
+      if (apply) { apply.disabled = false; apply.textContent = 'Apply fixes'; }
+      return;
+    }
+    // The fix is written and its proposal is gone. Take the review block away now, so no button
+    // is left that could be pressed again.
+    var review = document.getElementById('fcFixReview');
+    if (review) review.innerHTML = '<p class="fcp-reason">Fixes applied. The fact check passed on the new text.</p>';
+    try { contentCache.refresh().catch(function() {}); } catch (e) {}
+    showToast('Fixes applied. The fact check passed on the new text.', false);
+    // Load the article again: the title and the text changed.
+    try {
+      if (currentContentId === id) await viewArticleFromPipeline(id);
+    } catch (e) {
+      _fcShowError('The fixes were applied, but the page could not reload. Reload the page to see the new text.');
+    }
+  } catch (e) {
+    _fcShowError('The fix did not work. Check your connection and try again.');
+    if (apply) { apply.disabled = false; apply.textContent = 'Apply fixes'; }
+  }
+}
+
+async function rejectFactCheckFix(id) {
+  _fcShowError('');
+  try {
+    var out = await _fcFixPost(id, { action: 'reject' });
+    if (!out.r.ok && out.r.status !== 404) { _fcShowError(describeFactCheckFixError(out.r.status, out.data)); return; }
+    if (currentContentId === id) await viewArticleFromPipeline(id);
+  } catch (e) {
+    _fcShowError('The fix did not work. Check your connection and try again.');
   }
 }
 

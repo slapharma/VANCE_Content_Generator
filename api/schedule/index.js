@@ -28,5 +28,7 @@ export default async function handler(req, res) {
   await kv.set(`content:${contentId}`, updated);
   // This route has no sign-in check. The full fact-check report holds quotes from the source,
   // so the response carries only the short form. The stored item keeps the full report.
-  return res.json(updated.factCheck ? { ...updated, factCheck: slimFactCheck(updated.factCheck, updated) } : updated);
+  // The fact-check history names people, so it is left out here too.
+  const { factCheckHistory: _history, ...open } = updated;
+  return res.json(open.factCheck ? { ...open, factCheck: slimFactCheck(open.factCheck, open) } : open);
 }
