@@ -119,8 +119,9 @@ async function propose({ res, store, id, item, actor, fetchFn, verify, corrector
 
     if (result.verdict !== 'corrected') {
       const reason = result.verdict === 'pass' ? 'nothing_to_fix' : result.reason || 'the correction did not finish';
-      await recordHistory(store, id, [makeEntry('fix_blocked', { actor: 'Fact check', reason })]);
-      return res.status(200).json({ proposal: null, blocked: true, reason, edits: result.edits || [] });
+      const open = Array.isArray(result.open) ? result.open : [];
+      await recordHistory(store, id, [makeEntry('fix_blocked', { actor: 'Fact check', reason, open })]);
+      return res.status(200).json({ proposal: null, blocked: true, reason, edits: result.edits || [], open });
     }
 
     const createdAt = new Date(now()).toISOString();
