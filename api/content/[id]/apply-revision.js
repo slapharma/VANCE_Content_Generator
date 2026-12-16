@@ -34,6 +34,8 @@ export default async function handler(req, res) {
     body: newBody,
     excerpt,
     status: 'draft',
+    archived: false, // only a published post can be archived
+    archivedAt: null,
     priorRejectionComments: item.rejectionComments || [],
     rejectionComments: [],
     rejections: [],

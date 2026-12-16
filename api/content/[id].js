@@ -74,6 +74,9 @@ export async function handler(req, res, { store = kv, currentUser = getCurrentUs
     delete updates.factCheck;
     // The same for the fact-check history: only the server writes it (lib/factcheck/history.js).
     delete updates.factCheckHistory;
+    // Archiving goes through POST /api/content/archive, which checks the status and logs it.
+    delete updates.archived;
+    delete updates.archivedAt;
     if (updates.status && updates.status !== item.status) {
       try {
         applyStatusTransition(item.status, updates.status);
@@ -120,7 +123,11 @@ export async function handler(req, res, { store = kv, currentUser = getCurrentUs
       logEvent(item, { type: 'title', actor, at: now, detail: { from: item.title || '', to: updates.title } });
     }
 
-    const updated = { ...item, ...updates, ...statusTimestamps, updatedAt: now };
+    // Only a published post can be archived, so a status change ends the archive. Without this, a
+    // post that goes to Trash and back to draft would be a draft that the Pipeline board hides.
+    const leaveArchive = item.archived && updates.status && updates.status !== item.status
+      ? { archived: false, archivedAt: null } : {};
+    const updated = { ...item, ...updates, ...statusTimestamps, ...leaveArchive, updatedAt: now };
     await store.set(`content:${id}`, updated);
     // Spend the stock hero on save (idempotent), so a photo picked by hand is never
     // offered again. Swapping a hero therefore spends both photos — deliberate, and

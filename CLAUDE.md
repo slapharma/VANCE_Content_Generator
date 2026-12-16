@@ -81,7 +81,7 @@ behind it, so every view renders empty.
 - Reviewer data shape: `{ id, name, email, role }` — role is `'must_approve'` | `'reference'`.
 - `api/reviewers/index.js` supports GET, POST, PATCH (role update), DELETE.
 - **Auth endpoints** live under `/api/auth/*` (login, logout, me, change-password) — split out from reviewers in the Pro upgrade.
-- **Content sub-routes**: `/api/content/master-prompt`, `/api/content/ab-config`, `/api/content/usage-record`, `/api/content/usage-summary`, `/api/content/[id]/ai-revise`, `/api/content/[id]/apply-revision`.
+- **Content sub-routes**: `/api/content/master-prompt`, `/api/content/ab-config`, `/api/content/usage-record`, `/api/content/usage-summary`, `/api/content/archive`, `/api/content/[id]/ai-revise`, `/api/content/[id]/apply-revision`.
 - Two admin-only diagnostic endpoints stay piggy-backed on `/api/content?action=`: `email-diagnostic` and `backfill-review-sync` (no client callers, invoked via curl).
 - Shared user CRUD helpers (`loadUsers`, `saveUsers`, `buildUser`, `safe`, `validUser`) live in `lib/users.js`. Revision-LLM helpers (`callRevisionLLM`, `buildRevisionPrompt`) live in `lib/revise.js`.
 
@@ -141,6 +141,21 @@ behind it, so every view renders empty.
 - `loopStatus` (history.js) gives `not_checked`, `problems_found`, `fix_proposed`, `fixed_and_passed` or `passed_first`. `factCheckLoopStatus` in `index.html` mirrors it, and `ui-helpers.test.js` runs both on the same cases.
 - Route: `POST /api/content/:id/fact-check-correct`, body `{ action }`. Roles `admin` or `content`. `propose` runs `correctArticle` and saves a proposal (`factcheck-proposal:<id>`, 24 hours, one at a time per item). `apply` needs `confirm: true`, and `confirmRemovals: true` when a sentence is removed. It uses the proposal once, and refuses with `text_changed` or `proposal_stale` when the text, check level, excerpt or hero changed after the check. `reject` and `view` complete the set. There is no auto-apply at any check level. The route never changes the status.
 - Known limits: the history write re-reads the item and saves it whole, so a save that lands in that window can be lost (same as `shadow.js`). There is no per-user rate limit on `propose`, only the per-item lock.
+
+## Content list and archive
+- List screens read `readContentList` (`lib/content-list.js`) through `GET /api/content?slim=1`. The review-tasks and summary actions use it too. Do not build a list by reading `content:<id>` one record at a time.
+- Why: a full record can hold a hero image as a base64 string. In December 2026, 600 records came to 207 MB, and 98% of that was hero images. Every list request read all of it and took 9 to 12 seconds before the first byte. A list row needs about 1.5 KB per record.
+- Each item has three keys, named in `lib/content-keys.js`: `content:<id>` (the full record), `content-rev:<id>` (a revision counter) and `content-light:<LIGHT_VERSION>:<id>` (the light copy for lists).
+- `lib/kv.js` raises `content-rev:<id>` in the same transaction as every write or delete of `content:<id>`. A light copy counts as current only when its `rev` equals the counter. The counter is read before the full record, so a write during a read leaves the copy stale. It is then built again.
+- Raise `LIGHT_VERSION` in `lib/content-keys.js` when `toListItem` (`lib/content-list.js`) changes what it returns, or when a change to the fact-check profiles changes which reports are stale. Old light copies are then ignored and built again.
+- Also raise `LIGHT_VERSION` when a rollback to a version that does not raise the counter is followed by a new deploy. Without that, a light copy written during the rollback can match the counter and be served as current.
+- Every writer of a content record uses `lib/kv.js`. A script that imports `@vercel/kv` directly must raise `content-rev:<id>` in the same transaction as its write, or the list can serve the old copy. Light copies expire after 3 to 7 days, so an old copy does not stay for ever.
+- Archive is a flag beside `status`, not a status. It is stored as `archived` and `archivedAt` on the record.
+- Only `POST /api/content/archive` sets the flag. Its body is `{ ids, archived }`, with at most 1000 ids. `PUT /api/content/:id` removes `archived` and `archivedAt` from client input.
+- Only a published post can be archived. Any other status returns `skipped` for that id. An already matching flag returns `unchanged`.
+- Every writer that moves a post out of `published` clears the flag: `PUT /api/content/:id`, `apply-revision.js` and `api/review/send.js`. A new writer of this kind must do the same. Archiving and restoring do not change `updatedAt`.
+- Archived posts are hidden on the Pipeline board only, behind "Show archived". `pipelineBoardItems` in `index.html` does this. The other screens do not filter on `archived`. The header of `api/content/archive.js` says that archived posts stay live on WordPress and stay in the Library, the Approval Log and the social pickers.
+- Trash is different. A trashed post has `status: 'trash'`. "Empty trash" (`emptyTrash()` in `index.html`, admin only) deletes each trashed post with `DELETE /api/content/:id`. Archiving deletes nothing.
 
 ## OpenRouter Models
 - Free models use `:free` suffix (e.g. `google/gemma-3-27b-it:free`).

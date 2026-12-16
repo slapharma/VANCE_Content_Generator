@@ -182,6 +182,8 @@ export default async function handler(req, res, { resend } = {}) {
   const updated = {
     ...content,
     status: 'in_review',
+    archived: false, // only a published post can be archived
+    archivedAt: null,
     requireAllApprovals,
     reviewers: reviewers.map(r => r.id),
     reviewerIds: selectedIds ?? reviewers.map(r => r.id),

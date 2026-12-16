@@ -69,6 +69,13 @@ describe('POST /api/review/send in enforce mode', () => {
     assert.equal(resend.sent.length, 0);
   });
 
+  it('an archived post that goes to review is not archived any more', async () => {
+    const { saved } = await send({ ...DRAFT, status: 'published', archived: true, archivedAt: '2026-12-16T10:00:00.000Z' }, 'off');
+    assert.equal(saved.status, 'in_review');
+    assert.equal(saved.archived, false);
+    assert.equal(saved.archivedAt, null);
+  });
+
   it('with mode off an item with no report goes through', async () => {
     const { out, resend } = await send(DRAFT, 'off');
     assert.equal(out.code, 200);

@@ -715,3 +715,12 @@ The "Implication for Beta" field is the key one — it forces the entry to be us
 - **Finding**: `node --test` reads its arguments as globs. In a glob, `[` opens a character class, so `api/review/[token].edge.test.js` matches a file named like `api/review/t.edge.test.js`. No such file exists, so zero tests run and the exit code is 0, and a green exit reads as a pass. Escape the bracket as `[[]`. Read the test count in the run summary, not only the exit code.
 - **Implication for Beta**: Beta uses the same bracket naming for its route files, so every test command that names one of them needs the escape. Add a CI step that fails when the summary reports zero tests.
 - **Tag**: #routing
+
+---
+
+### 2026-12-16 — A slim response does not make the read slim
+
+- **Context**: The list screens call `GET /api/content?slim=1`. The response was small, so the list looked light. The server still read every full record from KV to build it. A full record can hold a hero image as base64. In December 2026, 600 records came to 207 MB, and each list request took 9 to 12 seconds before the first byte.
+- **Finding**: Payload size and read cost are different numbers. The slim form cut the bytes sent to the browser. It did not cut the bytes read from KV, so the wait stayed the same. Measure time to first byte against the response size and against the bytes read on the server. Two fixes work. Store the large field under its own key, so a list never reads it. Or keep a light copy of each record beside it, with a revision counter. The counter must rise in the same transaction as every write of the record. In this project `lib/kv.js` does that with `multi()`. The list reads the counter before it reads the full record, so a write in between leaves the copy stale. A stale copy is built again. It is never served as current.
+- **Implication for Beta**: Keep the record, its counter and its light copy under one tenant prefix. Do not let a tenant writer skip the wrapper. A direct write leaves the counter unchanged, and the list then serves the old copy. Measure the list read for each tenant at onboarding. A tenant with many media-heavy records feels this first.
+- **Tag**: #kv #ui

@@ -3968,10 +3968,10 @@ body.sidebar-collapsed .nav-item-child { padding-left: 10px; }
         <button class="btn btn-outline btn-sm" onclick="loadPipeline()" title="Refresh">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:11px;height:11px;"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
         </button>
-        <!-- View Archive button -->
+        <button class="btn btn-outline btn-sm" id="pipelineArchivedToggle" onclick="togglePipelineArchived()" style="display:none;"></button>
         <button class="btn btn-orange btn-sm" onclick="switchTab('archive')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:11px;height:11px;"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
-          View Archive
+          View Library
         </button>
         <!-- Hidden wrapper kept so outside-click handler doesn't error -->
         <div id="pipelineNewWrap" style="display:none;"><div id="pipelineNewMenu"></div></div>
@@ -6096,7 +6096,11 @@ function handleAuthFailure(status, action) {
 // ═══════════════════════════════════════════════════════════
 const contentCache = {
   list: null, sig: '', fetchedAt: 0, inflight: null,
-  _sig(items) { return items.length + ':' + items.reduce((m, i) => (i.updatedAt > m ? i.updatedAt : m), ''); },
+  // Archiving a post does not change updatedAt, so the archive state is in the signature too.
+  _sig(items) {
+    return items.length + ':' + items.reduce((m, i) => (i.updatedAt > m ? i.updatedAt : m), '') +
+      ':' + items.filter(i => i.archived).length + ':' + items.reduce((m, i) => (i.archivedAt > m ? i.archivedAt : m), '');
+  },
   async refresh() {
     if (this.inflight) return this.inflight;
     this.inflight = fetch('/api/content?slim=1', { credentials: 'same-origin' })
@@ -19282,7 +19286,7 @@ async function viewCategoryArticles(catId) {
   if (sortSel) sortSel.value = 'newest';
 
   try {
-    const r = await fetch('/api/content', { credentials: 'same-origin' });
+    const r = await fetch('/api/content?slim=1', { credentials: 'same-origin' });
     const all = r.ok ? await r.json() : [];
     _catArticlesCache = {
       catId,
@@ -19915,6 +19919,74 @@ function pipelineNewArticle(catId) {
   switchCategory(catId);
 }
 
+// PIPELINE-ARCHIVE-BEGIN  (pure: no DOM, no fetch. lib/pipeline-archive-ui.test.js runs this block.)
+// What the board shows for a category filter and the "Show archived" switch. `published` is the
+// list that "Archive all" acts on: only what the user can see in the Published column.
+// Only a published post counts as archived, so a draft can never be hidden by an old flag.
+function pipelineBoardItems(items, catFilter, showArchived, columnIds) {
+  const isArchived = i => i.status === 'published' && !!i.archived;
+  const onBoard = items.filter(i => columnIds.includes(i.status) &&
+    (catFilter === 'all' || i.category === catFilter));
+  return {
+    shown: onBoard.filter(i => showArchived || !isArchived(i)),
+    archivedCount: onBoard.filter(isArchived).length,
+    published: onBoard.filter(i => i.status === 'published' && !i.archived),
+  };
+}
+
+// One sentence for the result of POST /api/content/archive.
+function archiveResultText(r) {
+  const n = (r.changed || []).length;
+  const left = (r.failed || []).length + (r.missing || []).length + (r.skipped || []).length;
+  return n + ' post' + (n === 1 ? '' : 's') + (r.archived ? ' archived' : ' restored to the Pipeline') +
+    (left ? '. ' + left + ' could not be ' + (r.archived ? 'archived' : 'restored') + '.' : '');
+}
+// PIPELINE-ARCHIVE-END
+
+let _showArchivedPosts = false;
+
+function togglePipelineArchived() {
+  _showArchivedPosts = !_showArchivedPosts;
+  if (contentCache.list) renderPipeline(contentCache.list); else loadPipeline();
+}
+
+// Archived posts stay published and live. They only leave this board.
+async function setPostsArchived(ids, archived) {
+  if (!ids.length) return;
+  let out = null;
+  if (ids.length > 1) showToast((archived ? 'Archiving ' : 'Restoring ') + ids.length + ' posts…');
+  try {
+    const r = await fetch('/api/content/archive', {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: ids, archived: archived }),
+    });
+    if (r.status === 401 || r.status === 403) { toastAuthFailure(r.status, archived ? 'archive posts' : 'restore posts'); return; }
+    if (r.ok) out = await r.json();
+  } catch (e) { /* handled below */ }
+  // A refresh that was already running can hold the state from before this save.
+  if (contentCache.inflight) await contentCache.inflight;
+  loadPipeline();
+  showToast(out ? archiveResultText(out) : 'The posts could not be ' + (archived ? 'archived' : 'restored') + '. Try again.');
+}
+
+function archiveAllPublished() {
+  const ids = pipelineBoardItems(contentCache.list || [], getPipelineCatFilter(), false, STATUS_COLS.map(c => c.id))
+    .published.map(i => i.id);
+  if (!ids.length) return;
+  if (!confirm('Archive ' + ids.length + ' published post(s)? They stay live on WordPress. You can restore them with "Show archived".')) return;
+  setPostsArchived(ids, true);
+}
+
+function archiveAllButtonHtml(col, count) {
+  if (col.id !== 'published' || !count || !isContentPlus()) return '';
+  return '<button class="btn btn-outline btn-xs" onclick="event.stopPropagation();archiveAllPublished()" title="Take these posts off the board. They stay live on WordPress.">Archive all</button>';
+}
+
+function archivePostButtonHtml(item, size) {
+  if (item.status !== 'published' || !isContentPlus()) return '';
+  return `<button class="btn btn-outline ${size}" onclick="setPostsArchived(['${item.id}'], ${!item.archived})" title="${item.archived ? 'Put this post back on the board' : 'Take this post off the board. It stays live on WordPress.'}">${item.archived ? 'Restore' : 'Archive'}</button>`;
+}
+
 async function loadPipeline() {
   // Restore active layout button
   const layout = getPipelineLayout();
@@ -19936,7 +20008,12 @@ function renderPipeline(items) {
   const layout = getPipelineLayout();
   syncPipelineCatFilterOptions(items);
   const catFilter = getPipelineCatFilter();
-  const shown = catFilter === 'all' ? items : items.filter(item => item.category === catFilter);
+  const { shown, archivedCount, published } = pipelineBoardItems(items, catFilter, _showArchivedPosts, STATUS_COLS.map(c => c.id));
+  const archivedToggle = document.getElementById('pipelineArchivedToggle');
+  if (archivedToggle) {
+    archivedToggle.style.display = archivedCount ? '' : 'none';
+    archivedToggle.textContent = _showArchivedPosts ? 'Hide archived' : 'Show archived (' + archivedCount + ')';
+  }
   const cols = {};
   STATUS_COLS.forEach(c => { cols[c.id] = []; });
   shown.forEach(item => {
@@ -19957,6 +20034,7 @@ function renderPipeline(items) {
       return `<div class="pipeline-list-group" id="plg-${col.id}">
         <div class="${col.cls} pipeline-list-group-hdr" onclick="togglePipelineListGroup('${col.id}')">
           <span class="pipeline-list-group-hdr-label">${col.label}</span>
+          ${archiveAllButtonHtml(col, published.length)}
           <span class="pipeline-list-group-hdr-count">${groupItems.length}</span>
           <svg class="pipeline-list-group-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:12px;height:12px;flex-shrink:0;"><polyline points="6 9 12 15 18 9"/></svg>
         </div>
@@ -19976,6 +20054,7 @@ function renderPipeline(items) {
       <div class="pipeline-col">
         <div class="pipeline-col-header ${col.cls}">
           <span class="pipeline-col-label">${col.label}</span>
+          ${archiveAllButtonHtml(col, published.length)}
           <span class="pipeline-col-count">${cols[col.id].length}</span>
         </div>
         <div class="pipeline-col-body">
@@ -19983,7 +20062,7 @@ function renderPipeline(items) {
         </div>
       </div>
     `).join('')
-      : '<div class="pipeline-empty" style="width:100%;padding:3rem;">No articles in the pipeline yet.</div>';
+      : '<div class="pipeline-empty" style="width:100%;padding:3rem;">No articles in the pipeline.</div>';
   }
 }
 
@@ -20048,6 +20127,7 @@ function renderListRow(item) {
     <span class="pipeline-list-date">${dateStr}</span>
     <div class="pipeline-list-actions">
       <button class="btn btn-outline btn-xs" onclick="viewArticleFromPipeline('${item.id}')">View Article</button>
+      ${archivePostButtonHtml(item, 'btn-xs')}
       <button class="btn-trash-sm" onclick="movePipelineToTrash('${item.id}')">Trash</button>
     </div>
   </div>`;
@@ -20127,17 +20207,14 @@ function renderKanbanCard(item) {
       <button class="btn btn-orange btn-sm" onclick="publishNow('${item.id}')">Publish Now</button>`;
   } else if (item.status === 'published') {
     const pubDate = item.publishedAt ? new Date(item.publishedAt).toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric' }) : '';
-    badge = `<div class="kbadge kbadge-published">✓ Published</div>`;
+    badge = `<div class="kbadge kbadge-published">✓ Published${item.archived ? ' · Archived' : ''}</div>`;
     extra = item.wpPostUrl
       ? `<div class="kcard-service-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg> WordPress — ${pubDate}</div>`
       : '';
     actions = (item.wpPostUrl
       ? `<button class="btn btn-outline btn-sm" onclick="window.open('${item.wpPostUrl}','_blank')">View on WordPress ↗</button> `
       : '') +
-      `<button class="btn btn-outline btn-sm" onclick="switchTab('archive')" title="View in Library">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:11px;height:11px;"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
-        Archive
-      </button>`;
+      archivePostButtonHtml(item, 'btn-sm');
   } else if (item.status === 'rejected') {
     badge = `<div class="kbadge" style="background:rgba(231,76,60,0.12);color:#c0392b;border:1px solid rgba(231,76,60,0.3);">↩ Changes Requested</div>`;
     const comments = (item.rejectionComments || []);

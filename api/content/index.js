@@ -1,7 +1,7 @@
 import { kv } from '../../lib/kv.js';
 import { randomUUID } from 'crypto';
 import { getCurrentUser, requireRole } from '../../lib/auth.js';
-import { countBodyWords } from '../../lib/word-count.js';
+import { readContentList } from '../../lib/content-list.js';
 import { withErrorBoundary } from '../../lib/api.js';
 import { markStockUsed, heroAsStockPhoto } from '../../lib/social/stock-ledger.js';
 import { normaliseSourcePacket, saveSourcePacket } from '../../lib/factcheck/source.js';
@@ -95,11 +95,10 @@ async function handler(req, res) {
     const me = await getCurrentUser(req);
     if (!me) return res.status(401).json({ error: 'Not authenticated' });
 
-    const ids = await kv.lrange('content:index', 0, -1);
-    if (!ids.length) {
+    const items = await readContentList(kv);
+    if (!items.length) {
       return res.json({ stats: { totalReviewRequests: 0, approvedByUser: 0, commentsByUser: 0 }, openTasks: [] });
     }
-    const items = (await Promise.all(ids.map(id => kv.get(`content:${id}`)))).filter(Boolean);
     const uid = me.id;
 
     // Same predicates the client used (kept identical so counts match exactly):
@@ -152,7 +151,7 @@ async function handler(req, res) {
         sentForReviewAt: it.sentForReviewAt || null,
         updatedAt:       it.updatedAt || null,
         createdAt:       it.createdAt || null,
-        wordCount:       countBodyWords(it.body),
+        wordCount:       it.wordCount,
       }));
 
     // Slim shape for the dashboard's per-bucket popup. Every row carries
@@ -197,11 +196,10 @@ async function handler(req, res) {
   // 30+ MB once a few hundred articles have accumulated) just to compute four
   // dashboard tiles. Server reads all items, the WIRE format is the aggregate.
   if (action === 'summary' && req.method === 'GET') {
-    const ids = await kv.lrange('content:index', 0, -1);
-    if (!ids.length) {
+    const items = await readContentList(kv);
+    if (!items.length) {
       return res.json({ total: 0, autoGen: 0, manualGen: 0, publishedCount: 0, byCategory: {}, recent: [] });
     }
-    const items = (await Promise.all(ids.map(id => kv.get(`content:${id}`)))).filter(Boolean);
     const recentLimit = Math.max(1, Math.min(50, parseInt(req.query.recent, 10) || 8));
 
     let autoGen = 0, manualGen = 0, publishedCount = 0;
@@ -454,42 +452,15 @@ async function handler(req, res) {
   }
 
   if (req.method === 'GET') {
+    // ?slim=1 is the source for every list tab (Pipeline, Library, Trash, ...) and for the
+    // in-memory contentCache. It reads the light copies, not the full records: see
+    // lib/content-list.js. Anything that needs the body reads /api/content/:id.
+    if (req.query.slim === '1') return res.json((await readContentList(kv)).reverse());
+
     const ids = await kv.lrange('content:index', 0, -1);
     if (!ids.length) return res.json([]);
     const items = await Promise.all(ids.map(id => kv.get(`content:${id}`)));
     const filtered = items.filter(Boolean).reverse();
-    // ?slim=1 strips only the one byte-heavy field — `body` (full article HTML,
-    // which is the bulk of the ~38 MB unslimmed payload) — and substitutes a
-    // server-computed `wordCount` so list tabs (Pipeline/Library) never need the
-    // body to show their word count. Every other field passes through, so this
-    // payload is a universal render source for all list tabs and the in-memory
-    // contentCache. Anything that actually needs the body (Pipeline article
-    // view, social-post generation, AI revise) lazy-fetches the single item via
-    // /api/content/:id, which still carries the full record.
-    if (req.query.slim === '1') {
-      // Strip data: URIs from heroImageUrl — these are inline base64 PNGs that
-      // can run to 1 MB+ each (AI-generated hero images). 43 items × 1 MB ≈
-      // the 38 MB payload that was making the dashboard appear to freeze on
-      // boot. Regular HTTPS URLs pass through unchanged so externally-hosted
-      // hero images still render in Pipeline thumbnails.
-      const slimHero = (url) =>
-        (url && typeof url === 'string' && !url.startsWith('data:')) ? url : null;
-      return res.json(filtered.map(i => ({
-        ...i,
-        body: undefined,
-        // versions[] holds full prior-body snapshots and auditLog[] is an
-        // uncapped event log — both are byte-heavy and only the Approval Log's
-        // expand view needs them, which lazy-fetches the full record via
-        // /api/content/:id. Strip them so the list payload stays small.
-        versions: undefined,
-        auditLog: undefined,
-        factCheckHistory: undefined, // full item only (signed-in); not in the list payload
-        // The fact-check report keeps its summary here; the per-check list stays in the full item.
-        factCheck: slimFactCheck(i.factCheck, i),
-        wordCount: countBodyWords(i.body),
-        heroImageUrl: slimHero(i.heroImageUrl),
-      })));
-    }
     // This list has no sign-in. The full fact-check report holds verbatim source quotes, so a
     // caller who is not signed in gets the small form. A signed-in user gets the full report.
     // getCurrentUser returns null with no session; a throw is treated as "not signed in".
