@@ -1002,5 +1002,13 @@ table.kv th { width: 32%; }
 #factCheckPanel details { margin-top: 8px; }
 #factCheckPanel summary { cursor: pointer; font-size: 12px; font-weight: 700; color: var(--text-muted); }
 #factCheckPanel .fcp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+#factCheckPanel .fcp-loop { margin: 0 0 6px; }
+#factCheckPanel .fcp-loop-fixed_and_passed, #factCheckPanel .fcp-loop-passed_first { color: var(--approved); }
+#factCheckPanel .fcp-loop-problems_found { color: var(--critical); }
+#factCheckPanel .fcp-loop-fix_proposed { color: var(--warning); }
+#factCheckPanel .fcp-timeline { list-style: none; margin: 0 0 10px; padding: 0 0 0 10px; border-left: 2px solid var(--border); }
+#factCheckPanel .fcp-timeline li { padding: 2px 0; font-size: 12px; color: var(--text); }
+#factCheckPanel .fcp-item.fcp-removal { border-left-color: var(--critical); background: var(--critical-bg); }
+#factCheckPanel .fcp-confirm { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--text); }
 #factCheckPanel .fcp-error { margin-top: 10px; }
 #factCheckPanel .fcp-error[hidden], #factCheckPanel .fcp-stale[hidden] { display: none; }

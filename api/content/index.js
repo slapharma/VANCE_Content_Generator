@@ -483,6 +483,7 @@ async function handler(req, res) {
         // /api/content/:id. Strip them so the list payload stays small.
         versions: undefined,
         auditLog: undefined,
+        factCheckHistory: undefined, // full item only (signed-in); not in the list payload
         // The fact-check report keeps its summary here; the per-check list stays in the full item.
         factCheck: slimFactCheck(i.factCheck, i),
         wordCount: countBodyWords(i.body),
@@ -494,7 +495,8 @@ async function handler(req, res) {
     // getCurrentUser returns null with no session; a throw is treated as "not signed in".
     const reader = await getCurrentUser(req).catch(() => null);
     if (reader) return res.json(filtered);
-    return res.json(filtered.map(i => (i.factCheck ? { ...i, factCheck: slimFactCheck(i.factCheck, i) } : i)));
+    // The history names who ran and approved each fact-check step: signed-in users only.
+    return res.json(filtered.map(({ factCheckHistory: _history, ...i }) => (i.factCheck ? { ...i, factCheck: slimFactCheck(i.factCheck, i) } : i)));
   }
 
   if (req.method === 'POST') {

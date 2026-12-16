@@ -173,11 +173,14 @@ describe('what a run writes', () => {
     assert.equal(r.saved.factCheck.areas.hero, 'not_checked'); // the vision stub gave no valid answer
   });
 
-  it('never changes status, title, body or hero, and writes nothing but factCheck', async () => {
+  it('never changes status, title, body or hero, and writes nothing but factCheck and its history', async () => {
     const r = await post({});
-    const { factCheck, ...rest } = r.saved;
+    const { factCheck, factCheckHistory, ...rest } = r.saved;
     assert.deepEqual(rest, ITEM);
     assert.ok(factCheck);
+    assert.equal(factCheckHistory.length, 1, 'one history entry for one run');
+    assert.equal(factCheckHistory[0].type, 'check');
+    assert.equal(factCheckHistory[0].bodyHash, factCheck.bodyHash);
     const contentWrites = r.store.writes.filter(([op, key]) => op === 'set' && key.startsWith('content:'));
     assert.ok(contentWrites.length >= 1);
     assert.ok(r.store.writes.every(([, key]) => key === 'content:c1'), JSON.stringify(r.store.writes));

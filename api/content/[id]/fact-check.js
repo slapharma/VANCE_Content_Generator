@@ -23,6 +23,7 @@ import { loadSourcePacket } from '../../../lib/factcheck/source.js';
 import { runShadowFactCheck, runShadowHeroCheck } from '../../../lib/factcheck/shadow.js';
 import { runFactCheck, sha256, categoryOf } from '../../../lib/factcheck/gate.js';
 import { checkHero, applyHeroToReport, heroNotApplicable } from '../../../lib/factcheck/hero.js';
+import { makeEntry, recordHistory } from '../../../lib/factcheck/history.js';
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
 const WHY_UNCONFIRMED = 'the check did not finish or could not be saved';
@@ -113,13 +114,16 @@ export async function handler(req, res, { store = kv, currentUser = getCurrentUs
     live = null;
   }
   if (!live) return res.status(404).json({ error: 'Not found' });
+  const actor = me.name || me.email || me.id;
   if (ran && reportMatchesItem(live).ok && reportIsFresh(live, startedAt)) {
+    await recordHistory(store, id, [makeEntry('check', { actor, report: live.factCheck })]);
     return res.status(200).json({ cached: false, report: live.factCheck });
   }
 
   // Not confirmed: replace whatever is stored with a blocked report. Never leave an older report.
   const blocked = await saveBlockedReport({ store, id, packet, mode });
   if (!blocked) return res.status(503).json({ error: 'fact_check_not_saved' });
+  await recordHistory(store, id, [makeEntry('check', { actor, report: blocked })]);
   return res.status(200).json({ cached: false, report: blocked });
 }
 
