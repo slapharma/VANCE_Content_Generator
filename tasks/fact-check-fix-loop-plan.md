@@ -48,8 +48,14 @@ The corrector edits text only. It never changes the hero image.
   the failed checks as `{ id, area, defect }` only, and the body hash.
 - No source quotes and no article text go into the event. Those stay in `factCheck`.
 - Cap the list of fact-check events at 20 per item. Drop the oldest first.
-- Open point: confirm the event log is capped and shown to users. If not, use a separate field
-  `factCheckHistory` and make `PUT /api/content/:id` delete a client-sent copy, as it does for `factCheck`.
+- **Decided in step 1 (2026-12-16): use a separate field `factCheckHistory`, not `auditLog`.**
+  Reason: `PUT /api/content/:id` does `{ ...req.body }` and deletes only `factCheck`
+  (`api/content/[id].js` line 69 to 71). A client can therefore overwrite `auditLog` and `versions`.
+  A history that a client can forge cannot prove "found, fixed, rechecked".
+  So `PUT` must also delete `factCheckHistory`, and the server alone writes it.
+  `auditLog` is uncapped and append-only, so it has no cap to reuse. `factCheckHistory` is capped at 20.
+- The fixer still calls `logEvent` for its body snapshot (`applyCorrection` does this already).
+  That is a second record, not the proof.
 
 ### 4.2 Propose, then approve, then apply (fixed)
 
@@ -109,10 +115,18 @@ Show one line in the Fact check panel, worked out from the event list:
 
 ## 6. Steps
 
-### Step 1: Read and confirm (read only)
-- [ ] Read `planCorrection` and list every case that gives `blocked`. Update section 3.
-- [ ] Check whether the event log is capped and shown (4.1 open point).
-- [ ] Read `status-writers.test.js` rules for a new writer.
+### Step 1: Read and confirm (read only) - DONE 2026-12-16
+- [x] Read `planCorrection` (`correct.js` 221 to 335). Extra "needs a person" cases found beyond section 3:
+      no report; no source packet; the report is not for this body or title; the report does not list
+      every failed check; citation not compared; article too long to read in full; a citation by a
+      different paper or a different journal and year; more than one reference line; a claim, number
+      or title defect that does not match its sentence; a number with no sentence to match;
+      no PubMed record to build a citation from. Each gives `blocked` with a reason string.
+- [x] Event log: `auditLog` is uncapped, append-only and client-writable. Use `factCheckHistory` (4.1).
+- [x] `status-writers.test.js`: a new file under `api/` that writes `content:` must be listed.
+      The existing `fact-check.js` is `exempt`. A new route that calls `applyCorrection` writes the body,
+      so it is NOT the same kind of writer: list it as `exempt` with the reason "writes the corrected
+      text and the report, never the status", or as `GATED` if it can ever change status. It never does.
 
 ### Step 2: Tests first
 - [ ] Use `test-writer` for the new route: propose, apply, reject, expiry, `text_changed`, wrong role.
