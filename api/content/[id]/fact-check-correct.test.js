@@ -5,6 +5,8 @@ import { handler as checkHandler } from './fact-check.js';
 import { memoryKv, checkedItem, fakeRes } from '../../../lib/factcheck/fixtures/enforce-helpers.js';
 import { reportMatchesItem } from '../../../lib/factcheck/enforce.js';
 import { loopStatus } from '../../../lib/factcheck/history.js';
+import { sha256 } from '../../../lib/factcheck/gate.js';
+import { applyHeroToReport } from '../../../lib/factcheck/hero.js';
 
 // POST /api/content/:id/fact-check-correct: propose, apply and reject.
 // The real fact-check handler makes the failed report (with a stub verifier), so the report shape is
@@ -499,5 +501,59 @@ describe('apply and view: the item changed after the proposal', () => {
     const out = await call(store, { action: 'apply', confirm: true, confirmRemovals: true });
     assert.equal(out.code, 404);
     assert.equal(store.values.get('content:c1').body, bodyBefore);
+  });
+});
+
+// --- a text failure and a hero failure at once: the fix moves the text, the image stays open ----------
+// The hero failure is added to the live text report with applyHeroToReport, the same function the
+// live run uses. A stub vision answer would need an image fetch, so the test builds the hero part here.
+
+const HERO_URL = 'https://img.example/hero.png';
+const HERO_FAIL = {
+  status: 'checked', pass: false, style: 'clinical', reason: 'A person is in the image.', failedDefects: [8], heroHash: 'hero-bytes',
+  checks: [{ id: 'hero.person', area: 'hero', result: 'fail', defect: 8, detail: 'A person is in the image.', quote: null, excerpt: null }],
+};
+
+async function textAndHeroStore() {
+  const store = await blockedStore();
+  const item = store.values.get('content:c1');
+  const factCheck = applyHeroToReport(structuredClone(item.factCheck), HERO_FAIL, { srcHash: sha256(HERO_URL), category: 'clinical-reviews' });
+  store.values.set('content:c1', { ...item, heroImageUrl: HERO_URL, factCheck });
+  assert.equal(store.values.get('content:c1').factCheck.verdict, 'blocked', 'arrange: the report is blocked');
+  // The live text report fails two text checks on the same sentence (claims and numbers), and the removal fixes both.
+  assert.deepEqual(store.values.get('content:c1').factCheck.checks.filter(c => c.result === 'fail').map(c => c.area).sort(), ['claims', 'hero', 'numbers'], 'arrange: the text sentence fails, and the hero fails');
+  return store;
+}
+
+describe('a text failure and a hero failure together', () => {
+  it('propose reaches the corrector and is not refused for the hero failure', async () => {
+    const store = await textAndHeroStore();
+    const corrector = removeAll();
+    const out = await call(store, { action: 'propose' }, { deps: { corrector } });
+    assert.equal(out.code, 200);
+    assert.equal(out.body.proposal.removals, 1);
+    assert.equal(corrector.calls.length, 1);
+  });
+
+  it('apply writes the text fix, then records fix_applied and a blocked check that lists only the hero', async () => {
+    const store = await textAndHeroStore();
+    await call(store, { action: 'propose' });
+    const out = await call(store, { action: 'apply', confirm: true, confirmRemovals: true });
+    assert.equal(out.code, 200);
+    assert.equal(out.body.applied, true);
+    const saved = store.values.get('content:c1');
+    assert.equal(saved.body, BODY_WITHOUT_BAD);
+    const last = saved.factCheckHistory.slice(-2);
+    assert.deepEqual(last.map(e => e.type), ['fix_applied', 'check']);
+    assert.equal(last[1].verdict, 'blocked');
+    assert.deepEqual(last[1].failed.map(f => f.area), ['hero']);
+  });
+
+  it('the loop status read from the stored history is text_fixed_image_open', async () => {
+    const store = await textAndHeroStore();
+    await call(store, { action: 'propose' });
+    const out = await call(store, { action: 'apply', confirm: true, confirmRemovals: true });
+    assert.equal(out.body.loop, 'text_fixed_image_open');
+    assert.equal(loopStatus(store.values.get('content:c1').factCheckHistory, T0), 'text_fixed_image_open');
   });
 });

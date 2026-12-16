@@ -5837,7 +5837,7 @@ var FACT_CHECK_REASON_TEXT = {
   no_report: 'The article has no fact check. Run the fact check.',
   report_version: 'The fact check report is old. Run the fact check again.',
   blocked: 'The fact check found a problem. Read the Fact check panel and fix the article.',
-  checks_failed: 'One or more checks failed. Read the Fact check panel and fix the article.',
+  checks_failed: 'One or more checks need action. Read the Fact check panel and fix the article.',
   bad_verdict: 'The fact check has no valid result. Run the fact check again.',
   body_changed: 'The text changed after the fact check. Run the fact check again.',
   title_changed: 'The title changed after the fact check. Run the fact check again.',
@@ -5848,7 +5848,7 @@ var FACT_CHECK_REASON_TEXT = {
   hero_changed: 'The hero image changed after the fact check. Run the fact check again.',
   hero_category_changed: 'The category changed after the hero image check. Run the fact check again.',
   hero_not_checked: 'The hero image was not checked. Run the fact check again.',
-  hero_failed: 'The hero image failed the fact check. Replace the image.',
+  hero_failed: 'The hero image did not meet the rules. Replace the image.',
   hero_unchecked_fallback: 'The category image was not checked. Add a hero image to the article, then run the fact check.',
   area_not_checked: 'Part of the article was not checked. Run the fact check again.',
   needs_human_review: 'A corrected article needs a human review before it can go live.',
@@ -5947,6 +5947,7 @@ var FC_LOOP_TEXT = {
   not_checked: 'Not checked',
   problems_found: 'Problems found',
   fix_proposed: 'Fix proposed: it waits for your decision',
+  text_fixed_image_open: 'Text fixed. The image still needs replacing',
   fixed_and_passed: 'Fixed and passed',
   passed_first: 'Passed first time'
 };
@@ -5963,9 +5964,28 @@ function factCheckLoopStatus(history, nowMs) {
     var exp = Date.parse(last.expiresAt);
     if (isFinite(exp) && exp > now && lastCheck.verdict === 'blocked') return 'fix_proposed';
   }
-  if (lastCheck.verdict === 'blocked') return 'problems_found';
+  if (lastCheck.verdict === 'blocked') {
+    var lastFailed = Array.isArray(lastCheck.failed) ? lastCheck.failed : [];
+    var imageOnly = lastFailed.length > 0 && lastFailed.every(function (f) { return f && f.area === 'hero'; });
+    var textFixed = imageOnly && checks.slice(0, -1).some(function (c) {
+      return c.verdict === 'blocked' && c.bodyHash && c.bodyHash !== lastCheck.bodyHash &&
+        Array.isArray(c.failed) && c.failed.some(function (f) { return f && f.area !== 'hero'; });
+    });
+    return textFixed ? 'text_fixed_image_open' : 'problems_found';
+  }
   var failedBefore = checks.slice(0, -1).some(function (c) { return c.verdict === 'blocked' && c.bodyHash && c.bodyHash !== lastCheck.bodyHash; });
   return failedBefore ? 'fixed_and_passed' : 'passed_first';
+}
+
+// The sentence shown after "Apply fixes". The re-check reads the text only and keeps the old hero result,
+// so the stored report can still be blocked. Claim a pass only for a pass. Mention the image only when a
+// hero check needs action. Any other report, or no report, gets the neutral sentence.
+function factCheckFixDoneText(report) {
+  if (report && report.verdict === 'pass') return 'Fixes applied. The fact check passed on the new text.';
+  var checks = report && Array.isArray(report.checks) ? report.checks : [];
+  var heroOpen = checks.some(function (c) { return c && c.area === 'hero' && c.result === 'fail'; });
+  if (heroOpen) return 'Text fixed. The text passed its check. The image still needs replacing, then run the check again.';
+  return 'Text fixed. Run the check again.';
 }
 
 // One sentence when the fixer cannot act on this report, or '' when it can try. This is only a hint
@@ -5975,7 +5995,9 @@ function factCheckFixBlocker(fc) {
   if (fc.reason === 'not_checked') return 'The check did not finish. Run the check again first.';
   if (fc.reason === 'no_source') return 'The article has no source. Add a source, then run the check again.';
   var fails = (Array.isArray(fc.checks) ? fc.checks : []).filter(function (c) { return c && c.result === 'fail'; });
-  if (fails.some(function (c) { return c.area === 'hero'; })) return 'The hero image failed the check. A person must replace the image.';
+  // The hero stops the fixer only when it is the ONLY area that needs action. The fixer edits text and
+  // ignores the hero (planCorrection in correct.js), so a text problem next to a hero problem can still be fixed.
+  if (fails.length > 0 && fails.every(function (c) { return c.area === 'hero'; })) return 'The hero image did not meet the rules. A person must replace the image.';
   if (fails.some(function (c) { return c.area === 'title' && c.defect === 1; })) return 'The title is about a different paper than the source. A person must fix this.';
   if (fails.some(function (c) { return c.id === 'citation.author' || c.id === 'citation.journal_year'; })) return 'The article cites a different paper than the source. A person must fix this.';
   return '';
@@ -15562,6 +15584,8 @@ function applyArticleHighlights(item) {
 //  FACTCHECK-UI block near contentApi.
 // ═══════════════════════════════════════════════════════════
 var FC_AREA_LABELS = { citation: 'Citation', numbers: 'Numbers', claims: 'Claims', title: 'Title', hero: 'Hero image' };
+// What a result means for the reader. "Needs action" stops the article moving forward; the others do not.
+var FC_RESULT_LABELS = { fail: 'Needs action', note: 'For information', pass: 'Passed' };
 var _fcItem = null;
 
 // SHA-256 as hex, the same text the server hashes (lib/factcheck/gate.js): UTF-8, null as ''.
@@ -15574,10 +15598,11 @@ async function fcSha256Hex(s) {
 function _fcCheckHtml(c) {
   if (!c || typeof c !== 'object') return '';
   var result = String(c.result || '');
-  var head = escapeHtml(FC_AREA_LABELS[c.area] || String(c.area || '')) + ' &middot; ' + escapeHtml(result) +
-    (c.defect ? ' &middot; defect ' + escapeHtml(String(c.defect)) : '');
+  // The raw word of the result is not shown: "fail" reads as a fault. The rule number stays as a tooltip.
+  var head = escapeHtml(FC_AREA_LABELS[c.area] || String(c.area || '')) + ' &middot; ' + escapeHtml(FC_RESULT_LABELS[result] || 'Result');
+  var rule = c.defect ? ' title="Rule ' + escapeHtml(String(c.defect)) + '"' : '';
   return '<div class="fcp-item ' + escapeHtml(result) + '">' +
-    '<div class="fcp-item-head">' + head + '</div>' +
+    '<div class="fcp-item-head"' + rule + '>' + head + '</div>' +
     (c.detail ? '<div class="fcp-detail">' + escapeHtml(String(c.detail)) + '</div>' : '') +
     (c.excerpt ? '<div class="fcp-quote"><b>Article text:</b> ' + escapeHtml(String(c.excerpt)) + '</div>' : '') +
     (c.quote ? '<div class="fcp-quote"><b>Source quote:</b> ' + escapeHtml(String(c.quote)) + '</div>' : '') +
@@ -15653,7 +15678,9 @@ function renderFactCheckPanel(item) {
     } else {
       var open = fc.checks.filter(function(c) { return c && c.result !== 'pass'; });
       var passed = fc.checks.filter(function(c) { return c && c.result === 'pass'; });
-      if (open.length) body += '<div class="fcp-subhead">Checks to read (' + open.length + ')</div>' + open.map(_fcCheckHtml).join('');
+      if (open.length) body += '<div class="fcp-subhead">Results to read (' + open.length + ')</div>' +
+        '<p class="fcp-meta">These are results of the automatic check. Items marked Needs action stop the article moving forward. Items marked For information do not.</p>' +
+        open.map(_fcCheckHtml).join('');
       if (passed.length) body += '<details><summary>Checks passed (' + passed.length + ')</summary>' + passed.map(_fcCheckHtml).join('') + '</details>';
       if (!fc.checks.length) body += '<p class="fcp-reason">The report holds no checks.</p>';
       if (fc.checksOmitted) body += '<p class="fcp-meta">' + escapeHtml(String(fc.checksOmitted)) + ' more checks are not shown.</p>';
@@ -15668,6 +15695,9 @@ function renderFactCheckPanel(item) {
   var fixBlocker = (fc && fc.verdict === 'blocked') ? factCheckFixBlocker(fc) : '';
   var canFix = isContentPlus() && !!fc && fc.verdict === 'blocked' && !fixBlocker && full;
   if (isContentPlus() && fixBlocker) body += '<p class="fcp-reason">' + escapeHtml(fixBlocker) + '</p>';
+  // The fixer changes the text only. When the image also needs action, say so next to the button.
+  var heroOpen = !!fc && Array.isArray(fc.checks) && fc.checks.some(function (c) { return c && c.result === 'fail' && c.area === 'hero'; });
+  if (canFix && heroOpen) body += '<p class="fcp-reason">The image still needs a person. A text fix does not change the image.</p>';
   body += '<div id="fcFixReview"></div>';
   if (isContentPlus()) {
     body += '<div class="fcp-actions">' +
@@ -15829,9 +15859,12 @@ async function applyFactCheckFix(id, removals) {
     // The fix is written and its proposal is gone. Take the review block away now, so no button
     // is left that could be pressed again.
     var review = document.getElementById('fcFixReview');
-    if (review) review.innerHTML = '<p class="fcp-reason">Fixes applied. The fact check passed on the new text.</p>';
+    // The re-check reads the text only. The hero result of the old report is kept, so the report can
+    // still be blocked on the image. Say so, and do not claim a pass.
+    var doneText = factCheckFixDoneText(out.data.report);
+    if (review) review.innerHTML = '<p class="fcp-reason">' + escapeHtml(doneText) + '</p>';
     try { contentCache.refresh().catch(function() {}); } catch (e) {}
-    showToast('Fixes applied. The fact check passed on the new text.', false);
+    showToast(doneText, false);
     // Load the article again: the title and the text changed.
     try {
       if (currentContentId === id) await viewArticleFromPipeline(id);
