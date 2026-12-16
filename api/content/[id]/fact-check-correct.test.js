@@ -557,3 +557,33 @@ describe('a text failure and a hero failure together', () => {
     assert.equal(loopStatus(store.values.get('content:c1').factCheckHistory, T0), 'text_fixed_image_open');
   });
 });
+
+// --- a proposal that stops: the answer and the history name the checks still open -------------------
+// The article has enough sentences for two rounds. The verifier marks the FIRST sentence unsupported on
+// every check, so each re-check still fails on one sentence and the fixer stops after round 2.
+
+const OPEN_FILLERS = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliet', 'kilo', 'lima'].map(w => `The ${w} section describes the plan.`);
+const OPEN_ITEM = { ...ITEM, body: `${[A1, BAD1, A2, ...OPEN_FILLERS].join('\n\n')}\n\n## References\n\n${REFERENCE}` };
+
+async function firstSentenceAlwaysUnsupported(prompt) {
+  const s = JSON.parse(await verifyStub(prompt)).s.map(x => (x.i === 1 ? { ...x, v: 'unsupported', q: '' } : x));
+  return JSON.stringify({ s, title: { v: 'ok', q: '', detail: '' } });
+}
+
+describe('propose: when the fixer stops after its re-checks', () => {
+  it('answers blocked with the checks still open, by id, area and defect', async () => {
+    const store = await blockedStore({ item: OPEN_ITEM });
+    const out = await call(store, { action: 'propose' }, { deps: { verify: firstSentenceAlwaysUnsupported } });
+    assert.equal(out.code, 200);
+    assert.equal(out.body.blocked, true);
+    assert.deepEqual(out.body.open, [{ id: 'claims.unsupported', area: 'claims', defect: 3 }]);
+  });
+
+  it('stores a fix_blocked history entry whose open list equals the answer', async () => {
+    const store = await blockedStore({ item: OPEN_ITEM });
+    const out = await call(store, { action: 'propose' }, { deps: { verify: firstSentenceAlwaysUnsupported } });
+    const last = store.values.get('content:c1').factCheckHistory.at(-1);
+    assert.equal(last.type, 'fix_blocked');
+    assert.deepEqual(last.open, out.body.open);
+  });
+});

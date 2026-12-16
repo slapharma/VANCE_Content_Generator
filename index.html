@@ -5988,6 +5988,23 @@ function factCheckFixDoneText(report) {
   return 'Text fixed. Run the check again.';
 }
 
+// The areas that still needed action when the fixer stopped, as one sentence: "Still needing action: Numbers (2), Claims (1)."
+// `open` is the list the server saved, { id, area, defect } each. An empty or odd list gives ''.
+var FC_OPEN_AREA_LABELS = { citation: 'Citation', numbers: 'Numbers', claims: 'Claims', title: 'Title' };
+function factCheckOpenText(open) {
+  var list = Array.isArray(open) ? open.filter(function (c) { return c && typeof c === 'object'; }) : [];
+  if (!list.length) return '';
+  var order = [];
+  var counts = {};
+  list.forEach(function (c) {
+    // Own keys only: an area such as "constructor" must not find a function on the object prototype.
+    var label = Object.prototype.hasOwnProperty.call(FC_OPEN_AREA_LABELS, c.area) ? FC_OPEN_AREA_LABELS[c.area] : 'Other';
+    if (!Object.prototype.hasOwnProperty.call(counts, label)) { counts[label] = 0; order.push(label); }
+    counts[label] += 1;
+  });
+  return 'Still needing action: ' + order.map(function (l) { return l + ' (' + counts[l] + ')'; }).join(', ') + '.';
+}
+
 // One sentence when the fixer cannot act on this report, or '' when it can try. This is only a hint
 // for the screen: the server (planCorrection in lib/factcheck/correct.js) decides and answers with its reason.
 function factCheckFixBlocker(fc) {
@@ -6041,7 +6058,7 @@ function factCheckHistoryLine(e) {
     return 'Check found ' + f + ' problem' + (f === 1 ? '' : 's');
   }
   if (e.type === 'fix_proposed') return 'Fix proposed: ' + n(e.edits) + ' edit(s), ' + n(e.removals) + ' removal(s)';
-  if (e.type === 'fix_blocked') return 'No fix could be proposed' + (e.reason ? ': ' + e.reason : '');
+  if (e.type === 'fix_blocked') return 'No fix could be proposed' + (e.reason ? ': ' + e.reason : '') + (factCheckOpenText(e.open) ? '. ' + factCheckOpenText(e.open) : '');
   if (e.type === 'fix_applied') return 'Fix approved and applied: ' + n(e.edits) + ' edit(s), ' + n(e.removals) + ' removal(s)';
   if (e.type === 'fix_rejected') return 'Fix proposal rejected';
   return '';
@@ -15800,7 +15817,8 @@ async function proposeFactCheckFix(id) {
     if (out.data.blocked || !out.data.proposal) {
       // No proposal was saved. The history has the entry, so draw the panel again, then say why.
       if (currentContentId === id) await viewArticleFromPipeline(id);
-      _fcShowError('No fix could be proposed' + (out.data.reason ? ': ' + String(out.data.reason) : '.') + ' Edit the article by hand, then run the check again.');
+      var stillOpen = factCheckOpenText(out.data.open);
+      _fcShowError('No fix could be proposed' + (out.data.reason ? ': ' + String(out.data.reason) : '') + '.' + (stillOpen ? ' ' + stillOpen : '') + ' Edit the article by hand, then run the check again.');
       return;
     }
     renderFactCheckProposal(id, out.data.proposal);
