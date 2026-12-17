@@ -12049,7 +12049,7 @@ function renderRuleCard(rule) {
       '<div class="auto-rule-name">' + escHtml(rule.name) + subCatBadge +
         (rule.archived ? '<span style="' + badgeBase + 'background:#6b7280;">Archived</span>' : '') + '</div>' +
       '<div class="auto-rule-meta">' + escHtml(rule.category) + ' &middot; ' + triggerLabel + ' &middot; ' +
-        '<a href="#" onclick="event.preventDefault();openSourcesFilesModal(\'' + rId + '\',\'' + rName + '\');" style="color:var(--vance-dark);font-weight:700;text-decoration:underline;">' +
+        '<a href="#" onclick="event.preventDefault();openSourcesFilesModal(\'' + rId + '\',\'' + rName + '\',' + (rule.archived ? 'true' : 'false') + ');" style="color:var(--vance-dark);font-weight:700;text-decoration:underline;">' +
           sources.length + ' source' + (sources.length !== 1 ? 's' : '') +
         '</a>' +
         ' &middot; ' + reviewLabel + ' &middot; ' + notifLabel + '</div>' +
@@ -12114,7 +12114,7 @@ function deleteAutoRuleConfirm(id, name) {
 }
 
 // ── Sources files modal (Task 6) ────────────────────────────────────────────
-async function openSourcesFilesModal(ruleId, ruleName) {
+async function openSourcesFilesModal(ruleId, ruleName, archived) {
   var existing = document.getElementById('sourcesFilesModal');
   if (existing) existing.remove();
   var el = document.createElement('div');
@@ -12136,7 +12136,8 @@ async function openSourcesFilesModal(ruleId, ruleName) {
         '<span id="sourcesFilesSelCount" style="font-size:0.7rem;color:var(--text-muted);">0 selected</span>' +
         '<div style="display:flex;gap:8px;">' +
           '<button class="btn btn-outline btn-sm" onclick="document.getElementById(\'sourcesFilesModal\').remove()">Close</button>' +
-          '<button class="btn btn-orange btn-sm" id="sourcesFilesRunBtn" onclick="runRuleWithSelectedFiles(\'' + ruleId + '\')">▶ Re-process selected</button>' +
+          // An archived rule cannot run (the server refuses it), so the window is read-only.
+          (archived ? '' : '<button class="btn btn-orange btn-sm" id="sourcesFilesRunBtn" onclick="runRuleWithSelectedFiles(\'' + ruleId + '\')">▶ Re-process selected</button>') +
         '</div>' +
       '</div>' +
     '</div>';
