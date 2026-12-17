@@ -33,6 +33,30 @@ Any project-specific learning, fix, gotcha, or architectural note discovered whi
 - **Never create** subdirectory handler files (`api/automation/rules/index.js` etc.) — they intercept the catch-all even if listed in `.vercelignore`.
 - Handler logic lives in `lib/automation/handlers/` (doesn't count toward function limit).
 
+## Automation sign-in
+- Every `/api/automation/*` request passes `authorize()` (`lib/automation/guard.js`) in the catch-all before any handler runs. The policy comes from `policyFor()` in `lib/automation/routes.js`.
+- Policies:
+  - `public`: no check. `approve` GET and POST, and `logs` GET.
+  - `webhook`: no check in the catch-all. `telegram` POST checks the `x-telegram-bot-api-secret-token` header in its own handler.
+  - `cron`: `Authorization: Bearer <CRON_SECRET>`, compared in constant time. `x-vercel-cron` is never accepted. If `CRON_SECRET` is unset or empty, every cron request is denied. `run` GET uses this policy.
+  - `session`: a signed-in user with role `admin` or `content`. `run` POST uses this policy.
+  - `admin`: a signed-in user with role `admin`. Used for `auth/config` and the `auth/*` OAuth routes.
+- The route table is `routeTable` in `lib/automation/routes.js`. A route that is not in the table gets 401 `Not authenticated`. This covers an unknown first segment, an unknown sub-path, and a method the table does not list.
+- `lib/automation/route-table.test.js` scans the `first === '...'` dispatch lines in the catch-all. It fails when a dispatched segment has no table entry.
+- `logs` GET stays `public` on purpose. Two uptime monitors read it and send no credential. The header of `lib/automation/handlers/logs.js` gives the reason. `logs` POST needs any signed-in user. `logs` DELETE needs `admin`. Both checks run inside `logs.js`.
+- Approval (`approve`):
+  - Email links carry a signed JWT in `?token=`. GET and POST with a token verify it with `JWT_SECRET`. A bad or expired token gets a 400 page.
+  - A POST with no token needs a session when `channel` is not `timeout`. A POST with `channel: 'timeout'` needs the cron Bearer. The timeout sweep (`processTimeouts` in `lib/automation/handlers/run.js`) sends that header and skips the call when `CRON_SECRET` is unset.
+  - `approve` returns 500 `Approval unavailable` when `JWT_SECRET` is unset.
+- Telegram: the webhook returns 401 when `TELEGRAM_WEBHOOK_SECRET` is unset or empty, and when the header does not match.
+- Sessions (`lib/auth.js`): the session secret is `JWT_SECRET`. When `NODE_ENV` is `production` and `JWT_SECRET` is unset, the code has no secret. Sessions cannot be signed or verified. Outside production, the code falls back to the string `dev-secret-replace-in-production`.
+- Rule for new code: every new automation route gets a policy in `lib/automation/routes.js`. Add the route to the table in the same change as the dispatch line. Do not check sign-in only inside a handler. `logs` is the one exception, for the reason above.
+
+Known gaps, not fixed:
+- `lib/automation/notify.js` and `api/review/send.js` sign tokens with `process.env.JWT_SECRET ?? 'dev-secret-replace-in-production'`. They do not check `NODE_ENV`, so the known string applies in production too. `approve` rejects every token while `JWT_SECRET` is unset, so these tokens fail there. The fallback should still go.
+- The OAuth callbacks in `lib/automation/handlers/auth.js` (`google/callback`, `dropbox/callback`) do not check a `state` value. The sign-in callback in `api/auth/google/callback.js` does check `state`.
+- The social cron reads the `x-vercel-cron` header (`lib/social/handlers/cron.js` line 23, `lib/social/handlers/connections.js` line 239). That header is not a secret.
+
 ## UI Patterns
 
 **The UI mirrors the Customer Service console** (`cs.vancemedicalfoods.co.uk`, source

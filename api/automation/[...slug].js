@@ -16,6 +16,8 @@ import authHandler from '../../lib/automation/handlers/auth.js';
 import logsHandler from '../../lib/automation/handlers/logs.js';
 import sourcesListHandler from '../../lib/automation/handlers/sources-list.js';
 import bibliographyHandler from '../../lib/automation/handlers/bibliography.js';
+import { authorize } from '../../lib/automation/guard.js';
+import { policyFor } from '../../lib/automation/routes.js';
 import { withErrorBoundary } from '../../lib/api.js';
 
 async function handler(req, res) {
@@ -31,6 +33,9 @@ async function handler(req, res) {
     ? rawSlug
     : String(rawSlug).split('/').filter(Boolean);
   const [first, second] = slug;
+
+  const guard = await authorize(req, policyFor(slug, req.method));
+  if (!guard.ok) return res.status(guard.status).json({ error: guard.error });
 
   if (first === 'approve') return approveHandler(req, res);
   if (first === 'run') return runHandler(req, res);
