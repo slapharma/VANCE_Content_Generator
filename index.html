@@ -15627,6 +15627,19 @@ function _fcCheckHtml(c) {
   '</div>';
 }
 
+// Splits the checks by what the reader must do. Only "action" stays in view. "info" (For information)
+// and "passed" sit in closed lists, so the panel stays short.
+function fcSplitChecks(checks) {
+  var out = { action: [], info: [], passed: [] };
+  (Array.isArray(checks) ? checks : []).forEach(function(c) {
+    if (!c || typeof c !== 'object') return;
+    if (c.result === 'pass') out.passed.push(c);
+    else if (c.result === 'note') out.info.push(c);
+    else out.action.push(c);
+  });
+  return out;
+}
+
 // `proposed` is true for the review of a fix that waits for a decision: the edit is not applied yet,
 // and an edit that removes a sentence is marked, because it needs its own confirmation.
 function _fcEditHtml(e, n, proposed) {
@@ -15694,12 +15707,11 @@ function renderFactCheckPanel(item) {
     if (!full) {
       body += '<p class="fcp-reason">The detail of this report is not loaded. Run the check again to see it.</p>';
     } else {
-      var open = fc.checks.filter(function(c) { return c && c.result !== 'pass'; });
-      var passed = fc.checks.filter(function(c) { return c && c.result === 'pass'; });
-      if (open.length) body += '<div class="fcp-subhead">Results to read (' + open.length + ')</div>' +
-        '<p class="fcp-meta">These are results of the automatic check. Items marked Needs action stop the article moving forward. Items marked For information do not.</p>' +
-        open.map(_fcCheckHtml).join('');
-      if (passed.length) body += '<details><summary>Checks passed (' + passed.length + ')</summary>' + passed.map(_fcCheckHtml).join('') + '</details>';
+      var split = fcSplitChecks(fc.checks);
+      if (split.action.length) body += '<div class="fcp-subhead">Needs action (' + split.action.length + ')</div>' +
+        split.action.map(_fcCheckHtml).join('');
+      if (split.info.length) body += '<details><summary>For information (' + split.info.length + ')</summary>' + split.info.map(_fcCheckHtml).join('') + '</details>';
+      if (split.passed.length) body += '<details><summary>Checks passed (' + split.passed.length + ')</summary>' + split.passed.map(_fcCheckHtml).join('') + '</details>';
       if (!fc.checks.length) body += '<p class="fcp-reason">The report holds no checks.</p>';
       if (fc.checksOmitted) body += '<p class="fcp-meta">' + escapeHtml(String(fc.checksOmitted)) + ' more checks are not shown.</p>';
       if (Array.isArray(fc.edits) && fc.edits.length) {
