@@ -96,17 +96,17 @@ behind it, so every view renders empty.
 - Check levels:
   - `strict`: `clinical-reviews`, `white-papers`. Every area must be checked. Every fail blocks.
   - `standard`: `industry-news`, `op-eds`. No source is needed. With a source, a conflict with the source blocks. Other problems become notes.
-  - `light`: `ibd-living`, `infographics`. Same as `standard`. A hero problem does not block.
+  - `light`: `ibd-living`, `infographics`. Same as `standard`. A hero problem does not block. With no source, the references in the article are also looked up in PubMed (see "Light, no source: reference check").
 - Fail closed. A category that is not in `CATEGORY_PROFILES` gives `strict`. A missing category gives `strict`. So does `uncategorised`, the default for an item with no category.
 - Rule for new code: add a new category id to `CATEGORY_PROFILES` and to `CATEGORY_WP_SLUGS`. Until you do, the category is `strict`.
 - A run that could not be confirmed never passes. `runFactCheck` takes the no-source route for `standard` and `light` only when no `skipVerifierReason` is set. The fact-check endpoint skips the run when the source packet read throws, and saves a blocked report.
 - Rules by level (`softenChecks` in `profiles.js`). A fail blocks. A note does not block.
-  - No source: `strict` blocks with `no_source` when the packet kind is `none`. `standard` and `light` set the four text areas to `not_applicable`.
+  - No source: `strict` blocks with `no_source` when the packet kind is `none`. `standard` and `light` set the four text areas to `not_applicable`. `light` also checks the citation area (see "Light, no source: reference check").
   - Contradicted claim (`claims`, defect 2): fail in all three levels.
   - Unsupported claim (`claims`, defect 3): `strict` fail. `standard` and `light` note.
   - Study-design wording (`claims`, defect 5): `strict` fail. `standard` and `light` note.
   - Number mismatch (`numbers`, defects 4 and 6): `strict` fail. `standard` and `light` note.
-  - Wrong citation (`citation`, defect 1): fail in all three levels. Citation checks run only when the source is a PubMed record.
+  - Wrong citation (`citation`, defect 1): fail in all three levels. Citation checks run only when the source is a PubMed record. With no source, `light` runs the reference check instead (see below).
   - Wrong paper title (`title`, `wrong_paper`, defect 1): fail in all three levels.
   - Overstated title (`title`, `overstated`, defect 2): `strict` fail. `standard` and `light` note.
   - Hero not checked (`hero`, `not_checked`): `strict` and `standard` block. `light` ignores it.
@@ -116,6 +116,7 @@ behind it, so every view renders empty.
 - When the fixer stops because the re-check still fails, `correctArticle` returns `open`: the failed non-hero checks of that re-check as `{ id, area, defect }`, labels only, at most 30. It is `[]` when no re-check failed in the last round that ran, and on a pass or corrected result. The route saves it on the `fix_blocked` history entry and sends it in the blocked response. `factCheckOpenText` turns it into "Still needing action: Numbers (2), Claims (1)." for the history line and the error text.
 - Loop state `text_fixed_image_open` (`loopStatus` in `history.js`, mirrored by `factCheckLoopStatus` in `index.html`): the last check failed only on the hero, and an earlier check on a different text had a failure outside the hero. `ui-helpers.test.js` runs both functions on the same histories.
 - Wording rule for the Fact check panel: a reader sees `Needs action`, `For information` and `Passed` (`FC_RESULT_LABELS`), never the raw words `fail` or `defect`. The rule number is a `title` tooltip. The panel uses amber and grey, not red. The red `.fcp-removal` and `.fcp-error` styles stay, because they mark a sentence that is removed and an error. Reason texts in `FACT_CHECK_REASON_TEXT` say "need action" and "did not meet the rules".
+- Fact check panel (`renderFactCheckPanel` and `fcSplitChecks` in `index.html`): `Needs action` stays in view. Every check whose result is not `pass` or `note` counts as action, including an unknown result. `For information` (notes) and `Checks passed` (passes) are closed lists.
 - `REPORT_VERSION` is `2`. A report with any other `version` is refused with `report_version`.
 - `reportMatchesItem` (`enforce.js`) refuses with `profile_missing` when the report has no `profile` string.
 - `reportMatchesItem` refuses with `profile_changed` when the report `profile` differs from `profileForItem(item)`. A change of category, `wpCategorySlug` or `subCategory` after the check therefore refuses the report. `evaluateFactCheck` returns that refusal.
@@ -135,6 +136,26 @@ behind it, so every view renders empty.
 - Endpoint: `POST /api/content/:id/fact-check` (`api/content/[id]/fact-check.js`). Roles: `admin` or `content`. It runs the text gate and the hero check on the stored source packet and writes `factCheck` only. It never changes status, title, body or hero. Body `{"force": true}` runs the checks again. Without `force`, a stored report that matches the item and whose `reason` is not `not_checked` returns with `cached: true` and no model call.
 - Tests: `package.json` has no test script. Run `node --test` from the repo root (`engines`: Node 24.x). `node --test` reads its arguments as globs, so escape a `[` in a path: `node --test "api/review/[[]token].edge.test.js"`. Unescaped, the pattern matches no file, zero tests run and the exit code is 0.
 - State: no non-test code writes `vance:factcheck-mode`, so the mode in use is whatever the KV value holds. `correct.js` is called only by `scripts/factcheck-eval.mjs`, tests and the fix route below. `correct.test.js` pins this list.
+
+### Light, no source: reference check
+- It runs only for `light` with no source. `runFactCheck` (`gate.js`) calls `checkReferences` (`lib/factcheck/references.js`) in its no-source branch. `standard` and `strict` do not run it. `runFactCheck` takes a `fetchFn` argument that replaces `fetch`. The tests pass their own.
+- `checkReferences` reads the reference lines with `referenceEntries`. It removes repeated lines. It checks the first 12 references only. The rest count as unverified.
+- For each reference, it reads the PMID from the line. Without a PMID, it reads the DOI and runs one PubMed `esearch` on `[AID]`. Only one match counts as the record. Zero or several matches give no record.
+- The DOI lookups stop when 40 seconds have passed. The check tests the time before each lookup. It does not test the time during the `efetch`.
+- Then it runs one `efetch` for all records. `checkCitation` (`citation.js`) compares each reference with its record.
+- The first author in the reference must be the first author of the record. `firstAuthorChunk` takes the line up to the first initials. A matching author later in the line does not count.
+- Known gap: `citation.js` still accepts the surname of the first author anywhere in the line. That check runs for source papers. It is not fixed.
+- Results:
+  - A wrong DOI, PMID, first author, year, volume or journal fails as defect 1 in the `citation` area. The fail blocks in every level.
+  - A reference that matches its record gives the pass `citation.references_verified`, with the count.
+  - A reference that cannot be compared gives the note `citation.references_unverified`. This covers: no DOI or PMID, no author before the year, no single record, and PubMed did not answer. A reference that cannot be compared never fails.
+- The citation area (`report.areas.citation`):
+  - `checked`: at least one reference was compared or failed.
+  - `not_checked`: no reference was compared or failed, and PubMed did not answer or the 40 second budget ran out. The article does not pass.
+  - `not_applicable`: no reference was compared or failed for any other reason. This includes an article with no reference lines. The article can then pass, with its note.
+- Wrapped references (`lines.js`): the lines of one reference are joined before the check. The code joins the first line and up to three more lines. A whole-line markdown link counts as a reference line. After the identifier, the words `accessed` and month names are allowed. Numbers are not checked.
+- Not covered by `lines.js`: a reference after prose on one line, a `Source article:` prefix, `et al.` with no comma after the surname, and a trailing `(open access)`. A line that is not read as a reference is not compared and is not counted in the note.
+- Tests: `lib/factcheck/references.test.js` and `lib/factcheck/gate-light-references.test.js`.
 
 ### Fix loop (found, fixed, rechecked)
 - History: `item.factCheckHistory` (`lib/factcheck/history.js`), newest last, capped at 20. Entry types: `check`, `fix_proposed`, `fix_blocked`, `fix_applied`, `fix_rejected`. An entry holds ids, counts, hashes, names and times. It never holds article text or source quotes.
