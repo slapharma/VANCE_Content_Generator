@@ -21,6 +21,14 @@ Any project-specific learning, fix, gotcha, or architectural note discovered whi
 - All prompts, emails, headers, and UI must reference "Vance Medical Foods" / "vancemedicalfoods.com".
 
 ## Deployment
+- **Raise the version number on every production deploy.** No exceptions, including a one-line fix.
+  - The version is stored only in `package.json` (`"version"`). `GET /api/version` (`api/version.js`) reads it, and the app header shows it. Do not add a second copy.
+  - Before each `npx vercel --prod`, run `npm version <level> --no-git-tag-version` in the repo root. It changes `package.json` and `package-lock.json` together. Do not run `npm version` without `--no-git-tag-version`, because it makes its own commit and a git tag.
+  - Level: `patch` for a fix, a copy change or a style change. `minor` for a new feature or a change that a user can see. `major` for a structural change (data shape, routing, sign-in). If you are not sure, use `patch`.
+  - Commit the new number on the same branch as the change, before the deploy. The deployed number must then match `origin/main` after the merge.
+  - One deploy gets one new number. A second deploy of the same commit (for example after a failed deploy) keeps the number.
+  - After the deploy, open `GET /api/version` on the new deployment URL, not on the production alias, and check the new number. The alias can show a cached answer for up to 5 minutes (`max-age=300`).
+  - Say the old and the new number in the deploy report.
 - GitHub auto-deploy is **disabled** (`"github": {"enabled": false}` in vercel.json).
 - Deploy: run from the repo directory (re-link Vercel project to `vance-content-generator` first if needed). The Vercel CLI is **not globally installed** on this machine — use **`npx vercel --prod --yes`** (a bare `vercel …` errors with "not recognized"). First-time auth: `npx vercel login` (interactive, once; auth then caches under `%APPDATA%\com.vercel.cli`).
 - **Terminal hand-offs**: when giving the user any command to run manually (deploy, scripts, etc.), ALWAYS prefix it with `cd "H:\My Drive\.CLAUDE-Projects\Claude-VANCE\VANCE-ContentGenerator"` first (quoted, the path has a space) — deploys and the `scripts/*` tools must run from the repo root, and the user is often in another directory.
