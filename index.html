@@ -3878,7 +3878,7 @@ body.sidebar-collapsed .nav-item-child { padding-left: 10px; }
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:12px;height:12px;"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
     </button>
 
-    <button type="button" id="libEmptyTrashBtn" onclick="emptyTrash()" title="Permanently delete everything Archived" style="display:none;padding:5px 10px;font-size:0.62rem;font-weight:700;color:#e74c3c;background:none;border:1px solid #e74c3c;cursor:pointer;font-family:inherit;">Empty Trash</button>
+    <button type="button" id="libEmptyTrashBtn" onclick="emptyTrash()" title="Permanently delete everything in Trash" style="display:none;padding:5px 10px;font-size:0.62rem;font-weight:700;color:#e74c3c;background:none;border:1px solid #e74c3c;cursor:pointer;font-family:inherit;">Empty Trash</button>
 
     <button type="button" onclick="libResetFilters()" title="Reset filters to defaults" style="padding:5px 8px;font-size:0.62rem;color:var(--text-muted);background:none;border:none;cursor:pointer;text-decoration:underline;">Reset</button>
 
@@ -19287,7 +19287,7 @@ const _STATUS_LABELS = {
   approved: 'Approved',
   scheduled: 'Scheduled',
   published: 'Published',
-  trash: 'Archived',
+  trash: 'Trash',
 };
 const _STATUS_COLORS = {
   draft:     { bg: 'rgba(107,122,141,0.10)', fg: '#6b7a8d' },
@@ -20158,7 +20158,7 @@ async function bulkDeletePipeline() {
   if (!confirm('Move ' + selectedPipelineIds.size + ' article(s) to Trash?')) return;
   const ids = Array.from(selectedPipelineIds);
   // Use the same path movePipelineToTrash uses, so the canonical status string
-  // ('trash', not 'trashed') is applied and the Trash page picks them up.
+  // ('trash', not 'trashed') is applied and the Library picks them up.
   for (const id of ids) {
     try { await contentApi.update(id, { status: 'trash' }); } catch(e){}
   }
