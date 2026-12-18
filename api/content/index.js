@@ -1,9 +1,12 @@
 import { kv } from '../../lib/kv.js';
 import { randomUUID } from 'crypto';
 import { getCurrentUser, requireRole } from '../../lib/auth.js';
-import { countBodyWords } from '../../lib/word-count.js';
+import { readContentList } from '../../lib/content-list.js';
 import { withErrorBoundary } from '../../lib/api.js';
 import { markStockUsed, heroAsStockPhoto } from '../../lib/social/stock-ledger.js';
+import { normaliseSourcePacket, saveSourcePacket } from '../../lib/factcheck/source.js';
+import { slimFactCheck } from '../../lib/factcheck/slim.js';
+import { assertFactChecked } from '../../lib/factcheck/enforce.js';
 
 // ── Pure helpers (exported for testing) ─────────────────────────────────────
 
@@ -66,6 +69,10 @@ export function buildContentItem(data) {
   };
 }
 
+// The small form of a fact-check report lives in lib/factcheck/slim.js, so api/content/[id].js
+// can use it without importing this whole module. Re-exported here for the existing callers.
+export { slimFactCheck };
+
 export function validateContentItem(data) {
   if (!data.title) throw new Error('title is required');
   // body is optional — allow empty articles (title-only drafts)
@@ -88,11 +95,10 @@ async function handler(req, res) {
     const me = await getCurrentUser(req);
     if (!me) return res.status(401).json({ error: 'Not authenticated' });
 
-    const ids = await kv.lrange('content:index', 0, -1);
-    if (!ids.length) {
+    const items = await readContentList(kv);
+    if (!items.length) {
       return res.json({ stats: { totalReviewRequests: 0, approvedByUser: 0, commentsByUser: 0 }, openTasks: [] });
     }
-    const items = (await Promise.all(ids.map(id => kv.get(`content:${id}`)))).filter(Boolean);
     const uid = me.id;
 
     // Same predicates the client used (kept identical so counts match exactly):
@@ -145,7 +151,7 @@ async function handler(req, res) {
         sentForReviewAt: it.sentForReviewAt || null,
         updatedAt:       it.updatedAt || null,
         createdAt:       it.createdAt || null,
-        wordCount:       countBodyWords(it.body),
+        wordCount:       it.wordCount,
       }));
 
     // Slim shape for the dashboard's per-bucket popup. Every row carries
@@ -190,11 +196,10 @@ async function handler(req, res) {
   // 30+ MB once a few hundred articles have accumulated) just to compute four
   // dashboard tiles. Server reads all items, the WIRE format is the aggregate.
   if (action === 'summary' && req.method === 'GET') {
-    const ids = await kv.lrange('content:index', 0, -1);
-    if (!ids.length) {
+    const items = await readContentList(kv);
+    if (!items.length) {
       return res.json({ total: 0, autoGen: 0, manualGen: 0, publishedCount: 0, byCategory: {}, recent: [] });
     }
-    const items = (await Promise.all(ids.map(id => kv.get(`content:${id}`)))).filter(Boolean);
     const recentLimit = Math.max(1, Math.min(50, parseInt(req.query.recent, 10) || 8));
 
     let autoGen = 0, manualGen = 0, publishedCount = 0;
@@ -375,6 +380,7 @@ async function handler(req, res) {
     const jobIds = (await kv.lrange('automation:jobs:index', 0, -1)) || [];
     const fixed = [];
     const skipped = [];
+    let factCheckRefused = 0;
     const now = new Date().toISOString();
 
     for (const jobId of jobIds) {
@@ -411,6 +417,18 @@ async function handler(req, res) {
         continue;
       }
 
+      // Fact-check gate (Phase 5a): moving a draft to in_review needs a current passing report.
+      // An item that fails is skipped (and counted), not patched. In 'off' and 'shadow' mode the
+      // gate never refuses, so the response is the same as before.
+      if (needsStatusFix) {
+        const gate = await assertFactChecked(content, { target: 'in_review' });
+        if (!gate.ok) {
+          factCheckRefused++;
+          skipped.push({ jobId, contentId: content.id, title: content.title, reason: `fact_check_required: ${gate.reason}` });
+          continue;
+        }
+      }
+
       const patched = {
         ...content,
         status: needsStatusFix ? 'in_review' : content.status,
@@ -430,44 +448,26 @@ async function handler(req, res) {
       });
       if (!dryRun) await kv.set(`content:${content.id}`, patched);
     }
-    return res.json({ dryRun, jobsScanned: jobIds.length, fixedCount: fixed.length, skippedCount: skipped.length, fixed, skipped });
+    return res.json({ dryRun, jobsScanned: jobIds.length, fixedCount: fixed.length, skippedCount: skipped.length, ...(factCheckRefused > 0 && { factCheckRefusedCount: factCheckRefused }), fixed, skipped });
   }
 
   if (req.method === 'GET') {
+    // ?slim=1 is the source for every list tab (Pipeline, Library, Trash, ...) and for the
+    // in-memory contentCache. It reads the light copies, not the full records: see
+    // lib/content-list.js. Anything that needs the body reads /api/content/:id.
+    if (req.query.slim === '1') return res.json((await readContentList(kv)).reverse());
+
     const ids = await kv.lrange('content:index', 0, -1);
     if (!ids.length) return res.json([]);
     const items = await Promise.all(ids.map(id => kv.get(`content:${id}`)));
     const filtered = items.filter(Boolean).reverse();
-    // ?slim=1 strips only the one byte-heavy field — `body` (full article HTML,
-    // which is the bulk of the ~38 MB unslimmed payload) — and substitutes a
-    // server-computed `wordCount` so list tabs (Pipeline/Library) never need the
-    // body to show their word count. Every other field passes through, so this
-    // payload is a universal render source for all list tabs and the in-memory
-    // contentCache. Anything that actually needs the body (Pipeline article
-    // view, social-post generation, AI revise) lazy-fetches the single item via
-    // /api/content/:id, which still carries the full record.
-    if (req.query.slim === '1') {
-      // Strip data: URIs from heroImageUrl — these are inline base64 PNGs that
-      // can run to 1 MB+ each (AI-generated hero images). 43 items × 1 MB ≈
-      // the 38 MB payload that was making the dashboard appear to freeze on
-      // boot. Regular HTTPS URLs pass through unchanged so externally-hosted
-      // hero images still render in Pipeline thumbnails.
-      const slimHero = (url) =>
-        (url && typeof url === 'string' && !url.startsWith('data:')) ? url : null;
-      return res.json(filtered.map(i => ({
-        ...i,
-        body: undefined,
-        // versions[] holds full prior-body snapshots and auditLog[] is an
-        // uncapped event log — both are byte-heavy and only the Approval Log's
-        // expand view needs them, which lazy-fetches the full record via
-        // /api/content/:id. Strip them so the list payload stays small.
-        versions: undefined,
-        auditLog: undefined,
-        wordCount: countBodyWords(i.body),
-        heroImageUrl: slimHero(i.heroImageUrl),
-      })));
-    }
-    return res.json(filtered);
+    // This list has no sign-in. The full fact-check report holds verbatim source quotes, so a
+    // caller who is not signed in gets the small form. A signed-in user gets the full report.
+    // getCurrentUser returns null with no session; a throw is treated as "not signed in".
+    const reader = await getCurrentUser(req).catch(() => null);
+    if (reader) return res.json(filtered);
+    // The history names who ran and approved each fact-check step: signed-in users only.
+    return res.json(filtered.map(({ factCheckHistory: _history, ...i }) => (i.factCheck ? { ...i, factCheck: slimFactCheck(i.factCheck, i) } : i)));
   }
 
   if (req.method === 'POST') {
@@ -479,6 +479,17 @@ async function handler(req, res) {
     const item = buildContentItem(req.body);
     await kv.set(`content:${item.id}`, item);
     await kv.lpush('content:index', item.id);
+    // The source packet is kept under its own key, never inside the item (buildContentItem
+    // drops `source`). The key uses the id made above, so a client cannot pick it. A packet
+    // that fails to save must not fail the create: the fact-check gate fails closed on a
+    // missing packet.
+    try {
+      const packet = normaliseSourcePacket(req.body.source)
+        ?? normaliseSourcePacket({ kind: 'none', reason: 'not_supplied' });
+      await saveSourcePacket(item.id, packet);
+    } catch (err) {
+      console.warn(`[factcheck] source packet not saved for ${item.id}: ${err.message}`);
+    }
     // A stock hero is spent the moment it lands on a saved article, so the picker
     // never offers it again. Marking here rather than on click is deliberate:
     // clicking through five thumbnails must not burn the four that were rejected.

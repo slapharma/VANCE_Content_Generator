@@ -1,7 +1,8 @@
 import { kv } from '../../lib/kv.js';
 import { SignJWT, jwtVerify } from 'jose';
 import { Resend } from 'resend';
-import { renderArticleEmailContent } from '../../lib/email-content.js';
+import { renderArticleEmailParts } from '../../lib/email-content.js';
+import { assertFactChecked } from '../../lib/factcheck/enforce.js';
 
 const secret = new TextEncoder().encode(process.env.JWT_SECRET ?? 'dev-secret-replace-in-production');
 // Lazy-init so the module can be imported in tests without a real API key
@@ -39,7 +40,7 @@ function escHtml(s) {
     .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 
-function buildApprovalEmail({ reviewer, content, approveUrl, rejectUrl, urgent = false }) {
+export function buildApprovalEmail({ reviewer, content, approveUrl, rejectUrl, urgent = false }) {
   const subjectBase = `[Review Required] ${content.title}`;
   const sourceLine = content.sourceDocName
     ? `<p style="font-size:12px;color:#6b7a8d;margin:6px 0 0;">
@@ -55,8 +56,16 @@ function buildApprovalEmail({ reviewer, content, approveUrl, rejectUrl, urgent =
          ${escHtml(content.promptName)}
        </p>`
     : '';
+  const article = renderArticleEmailParts({
+    title: content.title,
+    body: content.body,
+    excerpt: content.excerpt,
+    heroImageUrl: content.heroImageUrl,
+    category: content.category,
+  });
   return {
     from: process.env.RESEND_FROM_EMAIL ?? 'Vance Content <noreply@slapharmagroup.com>',
+    ...(article.attachments.length && { attachments: article.attachments }),
     to: reviewer.email,
     subject: urgent ? `[URGENT] ${subjectBase}` : subjectBase,
     html: `
@@ -85,13 +94,7 @@ function buildApprovalEmail({ reviewer, content, approveUrl, rejectUrl, urgent =
               </td>
             </tr>
           </table>
-          ${renderArticleEmailContent({
-            title: content.title,
-            body: content.body,
-            excerpt: content.excerpt,
-            heroImageUrl: content.heroImageUrl,
-            category: content.category,
-          })}
+          ${article.html}
           <table cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;">
             <tr>
               <td style="padding-right:12px;">
@@ -126,7 +129,8 @@ function buildApprovalEmail({ reviewer, content, approveUrl, rejectUrl, urgent =
 
 // ── HTTP handler ─────────────────────────────────────────────────────────────
 
-export default async function handler(req, res) {
+// The second argument is for tests only: Vercel calls handler(req, res).
+export default async function handler(req, res, { resend } = {}) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   const { contentId, requireAllApprovals = false, urgent = false, reviewerIds = null } = req.body;
@@ -138,6 +142,9 @@ export default async function handler(req, res) {
   ]);
 
   if (!content) return res.status(404).json({ error: 'Content not found' });
+  // Fact-check gate (Phase 5a), before any email goes out. In 'off' and 'shadow' mode it never refuses.
+  const factGate = await assertFactChecked(content, { target: 'in_review' });
+  if (!factGate.ok) return res.status(409).json({ error: 'fact_check_required', reason: factGate.reason });
   if (!allReviewers?.length) return res.status(400).json({ error: 'No reviewers configured. Add users in Settings.' });
 
   // Filter reviewers by selection: request body > content's saved reviewerIds > all
@@ -156,7 +163,7 @@ export default async function handler(req, res) {
     ]);
     const approveUrl = `${APP_URL}/api/review/${approveToken}`;
     const rejectUrl  = `${APP_URL}/api/review/${rejectToken}`;
-    const result = await getResend().emails.send(
+    const result = await (resend ?? getResend()).emails.send(
       buildApprovalEmail({ reviewer, content, approveUrl, rejectUrl, urgent })
     );
     if (result.error) throw new Error(`Resend error for ${reviewer.email}: ${result.error.message}`);
@@ -177,6 +184,8 @@ export default async function handler(req, res) {
   const updated = {
     ...content,
     status: 'in_review',
+    archived: false, // only a published post can be archived
+    archivedAt: null,
     requireAllApprovals,
     reviewers: reviewers.map(r => r.id),
     reviewerIds: selectedIds ?? reviewers.map(r => r.id),

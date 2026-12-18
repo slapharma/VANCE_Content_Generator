@@ -3,6 +3,12 @@ import { getCurrentUser, requireRole } from '../../lib/auth.js';
 import { logEvent, snapshotBody } from '../../lib/article-history.js';
 import { withErrorBoundary } from '../../lib/api.js';
 import { markStockUsed, heroAsStockPhoto } from '../../lib/social/stock-ledger.js';
+import { SOURCE_KEY } from '../../lib/factcheck/source.js';
+import { slimFactCheck } from '../../lib/factcheck/slim.js';
+import { assertFactChecked } from '../../lib/factcheck/enforce.js';
+
+// A move to one of these statuses needs a current passing fact-check report (in enforce mode).
+const FACT_CHECKED_TARGETS = ['in_review', 'approved', 'scheduled', 'published'];
 
 // Note: 'rejected' is intentionally absent from in_review's allowed targets.
 // Reviewers' "Request Changes" feedback is stored as comments on the article but
@@ -39,7 +45,14 @@ export async function handler(req, res, { store = kv, currentUser = getCurrentUs
   // boundary and it is a separate, larger change. This commit closes the writes,
   // which are the part that lets an anonymous caller alter the pipeline.
   if (req.method === 'GET') {
-    return res.json(item);
+    // The full fact-check report holds verbatim source quotes. This route has no sign-in, so a
+    // caller who is not signed in gets the small form. Every other field is unchanged.
+    const reader = await currentUser(req).catch(() => null);
+    if (reader) return res.json(item);
+    // The history names who ran and approved each step, so it is for signed-in users only.
+    const { factCheckHistory: _history, ...open } = item;
+    if (!item.factCheck) return res.json(open);
+    return res.json({ ...open, factCheck: slimFactCheck(item.factCheck, item) });
   }
 
   if (req.method === 'PUT') {
@@ -57,12 +70,26 @@ export async function handler(req, res, { store = kv, currentUser = getCurrentUs
     if (!guard.ok) return res.status(guard.status).json({ error: guard.error });
 
     const updates = { ...req.body };
+    // The fact-check report is written by the server only. A client must not set, forge or clear it.
+    delete updates.factCheck;
+    // The same for the fact-check history: only the server writes it (lib/factcheck/history.js).
+    delete updates.factCheckHistory;
+    // Archiving goes through POST /api/content/archive, which checks the status and logs it.
+    delete updates.archived;
+    delete updates.archivedAt;
     if (updates.status && updates.status !== item.status) {
       try {
         applyStatusTransition(item.status, updates.status);
       } catch (err) {
         return res.status(400).json({ error: err.message });
       }
+    }
+    // Fact-check gate (Phase 5a). It runs on the item as it WILL be after this save, so a request
+    // that changes the body and the status together is checked against the new body. In 'off' and
+    // 'shadow' mode it never refuses. It runs before anything is logged or written.
+    if (updates.status && updates.status !== item.status && FACT_CHECKED_TARGETS.includes(updates.status)) {
+      const gate = await assertFactChecked({ ...item, ...updates }, { target: updates.status, kvClient: store });
+      if (!gate.ok) return res.status(409).json({ error: 'fact_check_required', reason: gate.reason });
     }
     const now = new Date().toISOString();
     const statusTimestamps = {};
@@ -96,7 +123,11 @@ export async function handler(req, res, { store = kv, currentUser = getCurrentUs
       logEvent(item, { type: 'title', actor, at: now, detail: { from: item.title || '', to: updates.title } });
     }
 
-    const updated = { ...item, ...updates, ...statusTimestamps, updatedAt: now };
+    // Only a published post can be archived, so a status change ends the archive. Without this, a
+    // post that goes to Trash and back to draft would be a draft that the Pipeline board hides.
+    const leaveArchive = item.archived && updates.status && updates.status !== item.status
+      ? { archived: false, archivedAt: null } : {};
+    const updated = { ...item, ...updates, ...statusTimestamps, ...leaveArchive, updatedAt: now };
     await store.set(`content:${id}`, updated);
     // Spend the stock hero on save (idempotent), so a photo picked by hand is never
     // offered again. Swapping a hero therefore spends both photos — deliberate, and
@@ -112,6 +143,8 @@ export async function handler(req, res, { store = kv, currentUser = getCurrentUs
     const guard = requireRole(await currentUser(req).catch(() => null), 'admin');
     if (!guard.ok) return res.status(guard.status).json({ error: guard.error });
     await store.del(`content:${id}`);
+    // The source packet goes with the item. A soft delete (status 'trash') keeps it.
+    await store.del(SOURCE_KEY(id));
     const ids = await store.lrange('content:index', 0, -1);
     await store.del('content:index');
     const remaining = ids.filter(i => i !== id);

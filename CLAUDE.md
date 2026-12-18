@@ -23,7 +23,7 @@ Any project-specific learning, fix, gotcha, or architectural note discovered whi
 ## Deployment
 - GitHub auto-deploy is **disabled** (`"github": {"enabled": false}` in vercel.json).
 - Deploy: run from the repo directory (re-link Vercel project to `vance-content-generator` first if needed). The Vercel CLI is **not globally installed** on this machine — use **`npx vercel --prod --yes`** (a bare `vercel …` errors with "not recognized"). First-time auth: `npx vercel login` (interactive, once; auth then caches under `%APPDATA%\com.vercel.cli`).
-- **Terminal hand-offs**: when giving the user any command to run manually (deploy, scripts, etc.), ALWAYS prefix it with `cd C:\Users\clift\Ai-Projects\VANCE-Content-Generator` first — deploys and the `scripts/*` tools must run from the repo root, and the user is often in another directory.
+- **Terminal hand-offs**: when giving the user any command to run manually (deploy, scripts, etc.), ALWAYS prefix it with `cd "H:\My Drive\.CLAUDE-Projects\Claude-VANCE\VANCE-ContentGenerator"` first (quoted, the path has a space) — deploys and the `scripts/*` tools must run from the repo root, and the user is often in another directory.
 - **Vercel Pro** (upgraded 2026-05-14): unlimited functions, `maxDuration: 300` on both catch-alls, up to 40 cron jobs. Hobby workarounds lifted — see `.claude/vercel-pro-audit-20260514.md` for full list.
 
 ## Vercel Routing (Critical)
@@ -32,6 +32,30 @@ Any project-specific learning, fix, gotcha, or architectural note discovered whi
 - Multi-segment paths arrive as a **slash-joined string** (e.g. `'rules/abc'`), not an array — always `split('/')`.
 - **Never create** subdirectory handler files (`api/automation/rules/index.js` etc.) — they intercept the catch-all even if listed in `.vercelignore`.
 - Handler logic lives in `lib/automation/handlers/` (doesn't count toward function limit).
+
+## Automation sign-in
+- Every `/api/automation/*` request passes `authorize()` (`lib/automation/guard.js`) in the catch-all before any handler runs. The policy comes from `policyFor()` in `lib/automation/routes.js`.
+- Policies:
+  - `public`: no check. `approve` GET and POST, and `logs` GET.
+  - `webhook`: no check in the catch-all. `telegram` POST checks the `x-telegram-bot-api-secret-token` header in its own handler.
+  - `cron`: `Authorization: Bearer <CRON_SECRET>`, compared in constant time. `x-vercel-cron` is never accepted. If `CRON_SECRET` is unset or empty, every cron request is denied. `run` GET uses this policy.
+  - `session`: a signed-in user with role `admin` or `content`. `run` POST uses this policy.
+  - `admin`: a signed-in user with role `admin`. Used for `auth/config` and the `auth/*` OAuth routes.
+- The route table is `routeTable` in `lib/automation/routes.js`. A route that is not in the table gets 401 `Not authenticated`. This covers an unknown first segment, an unknown sub-path, and a method the table does not list.
+- `lib/automation/route-table.test.js` scans the `first === '...'` dispatch lines in the catch-all. It fails when a dispatched segment has no table entry.
+- `logs` GET stays `public` on purpose. Two uptime monitors read it and send no credential. The header of `lib/automation/handlers/logs.js` gives the reason. `logs` POST needs any signed-in user. `logs` DELETE needs `admin`. Both checks run inside `logs.js`.
+- Approval (`approve`):
+  - Email links carry a signed JWT in `?token=`. GET and POST with a token verify it with `JWT_SECRET`. A bad or expired token gets a 400 page.
+  - A POST with no token needs a session when `channel` is not `timeout`. A POST with `channel: 'timeout'` needs the cron Bearer. The timeout sweep (`processTimeouts` in `lib/automation/handlers/run.js`) sends that header and skips the call when `CRON_SECRET` is unset.
+  - `approve` returns 500 `Approval unavailable` when `JWT_SECRET` is unset.
+- Telegram: the webhook returns 401 when `TELEGRAM_WEBHOOK_SECRET` is unset or empty, and when the header does not match.
+- Sessions (`lib/auth.js`): the session secret is `JWT_SECRET`. When `NODE_ENV` is `production` and `JWT_SECRET` is unset, the code has no secret. Sessions cannot be signed or verified. Outside production, the code falls back to the string `dev-secret-replace-in-production`.
+- Rule for new code: every new automation route gets a policy in `lib/automation/routes.js`. Add the route to the table in the same change as the dispatch line. Do not check sign-in only inside a handler. `logs` is the one exception, for the reason above.
+
+Known gaps, not fixed:
+- `lib/automation/notify.js` and `api/review/send.js` sign tokens with `process.env.JWT_SECRET ?? 'dev-secret-replace-in-production'`. They do not check `NODE_ENV`, so the known string applies in production too. `approve` rejects every token while `JWT_SECRET` is unset, so these tokens fail there. The fallback should still go.
+- The OAuth callbacks in `lib/automation/handlers/auth.js` (`google/callback`, `dropbox/callback`) do not check a `state` value. The sign-in callback in `api/auth/google/callback.js` does check `state`.
+- The social cron reads the `x-vercel-cron` header (`lib/social/handlers/cron.js` line 23, `lib/social/handlers/connections.js` line 239). That header is not a secret.
 
 ## UI Patterns
 
@@ -81,9 +105,103 @@ behind it, so every view renders empty.
 - Reviewer data shape: `{ id, name, email, role }` — role is `'must_approve'` | `'reference'`.
 - `api/reviewers/index.js` supports GET, POST, PATCH (role update), DELETE.
 - **Auth endpoints** live under `/api/auth/*` (login, logout, me, change-password) — split out from reviewers in the Pro upgrade.
-- **Content sub-routes**: `/api/content/master-prompt`, `/api/content/ab-config`, `/api/content/usage-record`, `/api/content/usage-summary`, `/api/content/[id]/ai-revise`, `/api/content/[id]/apply-revision`.
+- **Content sub-routes**: `/api/content/master-prompt`, `/api/content/ab-config`, `/api/content/usage-record`, `/api/content/usage-summary`, `/api/content/archive`, `/api/content/[id]/ai-revise`, `/api/content/[id]/apply-revision`.
 - Two admin-only diagnostic endpoints stay piggy-backed on `/api/content?action=`: `email-diagnostic` and `backfill-review-sync` (no client callers, invoked via curl).
 - Shared user CRUD helpers (`loadUsers`, `saveUsers`, `buildUser`, `safe`, `validUser`) live in `lib/users.js`. Revision-LLM helpers (`callRevisionLLM`, `buildRevisionPrompt`) live in `lib/revise.js`.
+
+## Fact-check gate
+- The gate lives in `lib/factcheck/`. It checks an article's citations, numbers, claims and title, and its hero image. The result is saved on the content item as `item.factCheck`.
+- Only the server writes `factCheck`. `PUT /api/content/:id` deletes any `factCheck` the client sends. `GET` returns the full report to a signed-in caller and the `slimFactCheck` form to anyone else, because the full report holds source quotes.
+- `verdict` is `pass` or `blocked` (`runFactCheck` in `gate.js`). `enforce.js` also accepts `corrected`, but only `correct.js` writes it. The one live caller is `api/content/[id]/fact-check-correct.js` (see "Fix loop" below).
+- The check level comes from the whole item. `profileForItem` in `lib/factcheck/profiles.js` takes the strictest of three levels: the level of `item.category` (`profileFor`, map `CATEGORY_PROFILES`), the level of the section named by `item.wpCategorySlug`, and the level of the section named by `item.subCategory`. The report stores the level as `profile`.
+- Why the item and not only the category: `api/publish/index.js` picks the WordPress section from `item.wpCategorySlug` first, then from the category, and it adds `item.subCategory` as a second term. An editor can set all three fields. A level taken from the category alone would let a light category publish under the clinical-reviews section with no check.
+- `CATEGORY_WP_SLUGS` (`profiles.js`) maps each category to its WordPress slug. It must equal `CATEGORY_SLUG_MAP` in `api/publish/index.js`. `profiles-item.test.js` checks this.
+- A `wpCategorySlug` that is not a known section slug gives `strict`. A text `subCategory` that names a known section (by id, slug, or slug without its `content-` or `gastro-` prefix) takes that section's level. Free text changes nothing.
+- Check levels:
+  - `strict`: `clinical-reviews`, `white-papers`. Every area must be checked. Every fail blocks.
+  - `standard`: `industry-news`, `op-eds`. No source is needed. With a source, a conflict with the source blocks. Other problems become notes.
+  - `light`: `ibd-living`, `infographics`. Same as `standard`. A hero problem does not block. With no source, the references in the article are also looked up in PubMed (see "Light, no source: reference check").
+- Fail closed. A category that is not in `CATEGORY_PROFILES` gives `strict`. A missing category gives `strict`. So does `uncategorised`, the default for an item with no category.
+- Rule for new code: add a new category id to `CATEGORY_PROFILES` and to `CATEGORY_WP_SLUGS`. Until you do, the category is `strict`.
+- A run that could not be confirmed never passes. `runFactCheck` takes the no-source route for `standard` and `light` only when no `skipVerifierReason` is set. The fact-check endpoint skips the run when the source packet read throws, and saves a blocked report.
+- Rules by level (`softenChecks` in `profiles.js`). A fail blocks. A note does not block.
+  - No source: `strict` blocks with `no_source` when the packet kind is `none`. `standard` and `light` set the four text areas to `not_applicable`. `light` also checks the citation area (see "Light, no source: reference check").
+  - Contradicted claim (`claims`, defect 2): fail in all three levels.
+  - Unsupported claim (`claims`, defect 3): `strict` fail. `standard` and `light` note.
+  - Study-design wording (`claims`, defect 5): `strict` fail. `standard` and `light` note.
+  - Number mismatch (`numbers`, defects 4 and 6): `strict` fail. `standard` and `light` note.
+  - Wrong citation (`citation`, defect 1): fail in all three levels. Citation checks run only when the source is a PubMed record. With no source, `light` runs the reference check instead (see below).
+  - Wrong paper title (`title`, `wrong_paper`, defect 1): fail in all three levels.
+  - Overstated title (`title`, `overstated`, defect 2): `strict` fail. `standard` and `light` note.
+  - Hero not checked (`hero`, `not_checked`): `strict` and `standard` block. `light` ignores it.
+  - Hero violated (`hero` rules, defects 8, 9 and 10): `strict` and `standard` fail. `light` note.
+- `enforce.js` refuses a hero that was checked and failed, with `hero_failed`, in `strict` and `standard`. `light` accepts it.
+- The fixer (`correct.js`, route `POST /api/content/:id/fact-check-correct`) changes text only. It ignores hero checks and carries the old hero result into the corrected report (`carryHero`), so a failed hero keeps the report `blocked` and `enforce.js` still refuses it. The screen hides "Propose fixes" for a hero problem only when the hero is the only area that needs action (`factCheckFixBlocker`). After an apply, `factCheckFixDoneText` claims a pass only for a `pass` report.
+- When the fixer stops because the re-check still fails, `correctArticle` returns `open`: the failed non-hero checks of that re-check as `{ id, area, defect }`, labels only, at most 30. It is `[]` when no re-check failed in the last round that ran, and on a pass or corrected result. The route saves it on the `fix_blocked` history entry and sends it in the blocked response. `factCheckOpenText` turns it into "Still needing action: Numbers (2), Claims (1)." for the history line and the error text.
+- Loop state `text_fixed_image_open` (`loopStatus` in `history.js`, mirrored by `factCheckLoopStatus` in `index.html`): the last check failed only on the hero, and an earlier check on a different text had a failure outside the hero. `ui-helpers.test.js` runs both functions on the same histories.
+- Wording rule for the Fact check panel: a reader sees `Needs action`, `For information` and `Passed` (`FC_RESULT_LABELS`), never the raw words `fail` or `defect`. The rule number is a `title` tooltip. The panel uses amber and grey, not red. The red `.fcp-removal` and `.fcp-error` styles stay, because they mark a sentence that is removed and an error. Reason texts in `FACT_CHECK_REASON_TEXT` say "need action" and "did not meet the rules".
+- Fact check panel (`renderFactCheckPanel` and `fcSplitChecks` in `index.html`): `Needs action` stays in view. Every check whose result is not `pass` or `note` counts as action, including an unknown result. `For information` (notes) and `Checks passed` (passes) are closed lists.
+- `REPORT_VERSION` is `2`. A report with any other `version` is refused with `report_version`.
+- `reportMatchesItem` (`enforce.js`) refuses with `profile_missing` when the report has no `profile` string.
+- `reportMatchesItem` refuses with `profile_changed` when the report `profile` differs from `profileForItem(item)`. A change of category, `wpCategorySlug` or `subCategory` after the check therefore refuses the report. `evaluateFactCheck` returns that refusal.
+- `slimFactCheck` in `lib/factcheck/slim.js` also sends `profile`.
+- The Fact check panel shows `Check level: <profile>` in its header line, from `factCheckProfileText` in `index.html`. A report with no valid `profile` shows no line.
+- The screen's stale hint (`factCheckStaleReason` in `index.html`) does not compare `profile`. The server makes that check.
+- The mode is the KV key `vance:factcheck-mode` (`FACTCHECK_MODE_KEY` in `mode.js`):
+  - `off`: the gate does not run. `POST /fact-check` answers 409 `fact_check_off`.
+  - `shadow`: the gate runs and saves a report. `assertFactChecked` logs `[factcheck] would_block` and never refuses.
+  - `enforce`: `assertFactChecked` refuses a move that has no current passing report.
+  - Key unset: `shadow`. Key set to any other value: `enforce`.
+- Two readers exist on purpose. `readEnforceMode` (used by `enforce.js` and the endpoint) returns `enforce` when the KV read throws, so a store outage cannot open the gate. `getFactCheckMode` (used by `shadow.js`) returns `shadow` on a read error, which changes nothing. Do not use `getFactCheckMode` for an enforcing check.
+- Rule for new code: every path that moves a content item to `in_review`, `approved`, `scheduled` or `published` calls `assertFactChecked(item, { target })` before its KV write, its email and its publish call.
+- `lib/factcheck/status-writers.test.js` scans `api/` and `lib/` for status strings and `content:` writes. Each file it finds must be listed as `GATED` (it must import `enforce.js` and call `assertFactChecked(` or `chooseFactCheckRoute(`) or as `exempt` with a reason. A new writer fails the test until it is listed.
+- The test cannot see a second branch in a gated file that writes without the call, because it checks only that the call text exists. It also cannot see a write whose key is built in a variable, and it skips test files. Its header comment lists the limits.
+- A stored report is stale when `reportMatchesItem` (`enforce.js`) finds a change in the body (`bodyHash`), the title (`titleHash`), the excerpt (`excerptHash`), the category (`category`), the check level (`profile`), the hero image address (`heroSrcHash`) or the hero category (`hero.category`). It also refuses a report with no hero part, a report with no `profile`, and a report whose `version` is not `REPORT_VERSION`. The excerpt hash proves only that the excerpt did not change after the check: no check reads the excerpt text. A new item field that reaches WordPress needs a hash here too.
+- Endpoint: `POST /api/content/:id/fact-check` (`api/content/[id]/fact-check.js`). Roles: `admin` or `content`. It runs the text gate and the hero check on the stored source packet and writes `factCheck` only. It never changes status, title, body or hero. Body `{"force": true}` runs the checks again. Without `force`, a stored report that matches the item and whose `reason` is not `not_checked` returns with `cached: true` and no model call.
+- Tests: `package.json` has no test script. Run `node --test` from the repo root (`engines`: Node 24.x). `node --test` reads its arguments as globs, so escape a `[` in a path: `node --test "api/review/[[]token].edge.test.js"`. Unescaped, the pattern matches no file, zero tests run and the exit code is 0.
+- State: no non-test code writes `vance:factcheck-mode`, so the mode in use is whatever the KV value holds. `correct.js` is called only by `scripts/factcheck-eval.mjs`, tests and the fix route below. `correct.test.js` pins this list.
+
+### Light, no source: reference check
+- It runs only for `light` with no source. `runFactCheck` (`gate.js`) calls `checkReferences` (`lib/factcheck/references.js`) in its no-source branch. `standard` and `strict` do not run it. `runFactCheck` takes a `fetchFn` argument that replaces `fetch`. The tests pass their own.
+- `checkReferences` reads the reference lines with `referenceEntries`. It removes repeated lines. It checks the first 12 references only. The rest count as unverified.
+- For each reference, it reads the PMID from the line. Without a PMID, it reads the DOI and runs one PubMed `esearch` on `[AID]`. Only one match counts as the record. Zero or several matches give no record.
+- The DOI lookups stop when 40 seconds have passed. The check tests the time before each lookup. It does not test the time during the `efetch`.
+- Then it runs one `efetch` for all records. `checkCitation` (`citation.js`) compares each reference with its record.
+- The first author in the reference must be the first author of the record. `firstAuthorChunk` takes the line up to the first initials. A matching author later in the line does not count.
+- Known gap: `citation.js` still accepts the surname of the first author anywhere in the line. That check runs for source papers. It is not fixed.
+- Results:
+  - A wrong DOI, PMID, first author, year, volume or journal fails as defect 1 in the `citation` area. The fail blocks in every level.
+  - A reference that matches its record gives the pass `citation.references_verified`, with the count.
+  - A reference that cannot be compared gives the note `citation.references_unverified`. This covers: no DOI or PMID, no author before the year, no single record, and PubMed did not answer. A reference that cannot be compared never fails.
+- The citation area (`report.areas.citation`):
+  - `checked`: at least one reference was compared or failed.
+  - `not_checked`: no reference was compared or failed, and PubMed did not answer or the 40 second budget ran out. The article does not pass.
+  - `not_applicable`: no reference was compared or failed for any other reason. This includes an article with no reference lines. The article can then pass, with its note.
+- Wrapped references (`lines.js`): the lines of one reference are joined before the check. The code joins the first line and up to three more lines. A whole-line markdown link counts as a reference line. After the identifier, the words `accessed` and month names are allowed. Numbers are not checked.
+- Not covered by `lines.js`: a reference after prose on one line, a `Source article:` prefix, `et al.` with no comma after the surname, and a trailing `(open access)`. A line that is not read as a reference is not compared and is not counted in the note.
+- Tests: `lib/factcheck/references.test.js` and `lib/factcheck/gate-light-references.test.js`.
+
+### Fix loop (found, fixed, rechecked)
+- History: `item.factCheckHistory` (`lib/factcheck/history.js`), newest last, capped at 20. Entry types: `check`, `fix_proposed`, `fix_blocked`, `fix_applied`, `fix_rejected`. An entry holds ids, counts, hashes, names and times. It never holds article text or source quotes.
+- Only the server writes it. `PUT /api/content/:id` deletes a client copy (as for `factCheck`). It is left out for callers who are not signed in: `GET /api/content/:id`, `GET /api/content` and `POST /api/schedule`. Do not use `auditLog` for proof: `PUT` lets a client overwrite it.
+- `loopStatus` (history.js) gives `not_checked`, `problems_found`, `fix_proposed`, `fixed_and_passed` or `passed_first`. `factCheckLoopStatus` in `index.html` mirrors it, and `ui-helpers.test.js` runs both on the same cases.
+- Route: `POST /api/content/:id/fact-check-correct`, body `{ action }`. Roles `admin` or `content`. `propose` runs `correctArticle` and saves a proposal (`factcheck-proposal:<id>`, 24 hours, one at a time per item). `apply` needs `confirm: true`, and `confirmRemovals: true` when a sentence is removed. It uses the proposal once, and refuses with `text_changed` or `proposal_stale` when the text, check level, excerpt or hero changed after the check. `reject` and `view` complete the set. There is no auto-apply at any check level. The route never changes the status.
+- Known limits: the history write re-reads the item and saves it whole, so a save that lands in that window can be lost (same as `shadow.js`). There is no per-user rate limit on `propose`, only the per-item lock.
+
+## Content list and archive
+- List screens read `readContentList` (`lib/content-list.js`) through `GET /api/content?slim=1`. The review-tasks and summary actions use it too. Do not build a list by reading `content:<id>` one record at a time.
+- Why: a full record can hold a hero image as a base64 string. In December 2026, 600 records came to 207 MB, and 98% of that was hero images. Every list request read all of it and took 9 to 12 seconds before the first byte. A list row needs about 1.5 KB per record.
+- Each item has three keys, named in `lib/content-keys.js`: `content:<id>` (the full record), `content-rev:<id>` (a revision counter) and `content-light:<LIGHT_VERSION>:<id>` (the light copy for lists).
+- `lib/kv.js` raises `content-rev:<id>` in the same transaction as every write or delete of `content:<id>`. A light copy counts as current only when its `rev` equals the counter. The counter is read before the full record, so a write during a read leaves the copy stale. It is then built again.
+- Raise `LIGHT_VERSION` in `lib/content-keys.js` when `toListItem` (`lib/content-list.js`) changes what it returns, or when a change to the fact-check profiles changes which reports are stale. Old light copies are then ignored and built again.
+- Also raise `LIGHT_VERSION` when a rollback to a version that does not raise the counter is followed by a new deploy. Without that, a light copy written during the rollback can match the counter and be served as current.
+- Every writer of a content record uses `lib/kv.js`. A script that imports `@vercel/kv` directly must raise `content-rev:<id>` in the same transaction as its write, or the list can serve the old copy. Light copies expire after 3 to 7 days, so an old copy does not stay for ever.
+- Archive is a flag beside `status`, not a status. It is stored as `archived` and `archivedAt` on the record.
+- Only `POST /api/content/archive` sets the flag. Its body is `{ ids, archived }`, with at most 1000 ids. `PUT /api/content/:id` removes `archived` and `archivedAt` from client input.
+- Only a published post can be archived. Any other status returns `skipped` for that id. An already matching flag returns `unchanged`.
+- Every writer that moves a post out of `published` clears the flag: `PUT /api/content/:id`, `apply-revision.js` and `api/review/send.js`. A new writer of this kind must do the same. Archiving and restoring do not change `updatedAt`.
+- Archived posts are hidden on the Pipeline board only, behind "Show archived". `pipelineBoardItems` in `index.html` does this. The other screens do not filter on `archived`. The header of `api/content/archive.js` says that archived posts stay live on WordPress and stay in the Library, the Approval Log and the social pickers.
+- Trash is different. A trashed post has `status: 'trash'`. "Empty trash" (`emptyTrash()` in `index.html`, admin only) deletes each trashed post with `DELETE /api/content/:id`. Archiving deletes nothing.
 
 ## OpenRouter Models
 - Free models use `:free` suffix (e.g. `google/gemma-3-27b-it:free`).

@@ -1962,8 +1962,6 @@ body.sidebar-collapsed .nav-item-child { padding-left: 10px; }
 /* Trash move-to-trash button — small, muted red icon */
 .btn-trash-sm { background: none; border: none; cursor: pointer; color: rgba(231,76,60,0.45); padding: 3px 6px; font-size: 0.65rem; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; border-radius: 0; transition: color 0.15s; font-family: 'Montserrat', sans-serif; }
 .btn-trash-sm:hover { color: #e74c3c; }
-.btn-archive-sm { background: none; border: none; cursor: pointer; color: rgba(0,104,104,0.5); padding: 3px 6px; font-size: 0.65rem; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; border-radius: 0; transition: color 0.15s; font-family: 'Montserrat', sans-serif; }
-.btn-archive-sm:hover { color: #006868; }
 .kcard-trash-row { display: flex; justify-content: flex-end; align-items: center; gap: 4px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--border); }
 
 /* ══════════════════════════════════════════════════
@@ -2483,7 +2481,7 @@ body.sidebar-collapsed .nav-item-child { padding-left: 10px; }
         <select id="genCategorySelect" onchange="onGenCategoryChange()" style="width:100%;padding:8px 12px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:0.875rem;font-family:'Montserrat',sans-serif;">
           <option value="clinical-reviews">Clinical Reviews</option>
           <option value="industry-news">Industry News</option>
-          <option value="op-eds">Op-Eds</option>
+          <option value="op-eds">Editorials</option>
           <option value="white-papers">White Papers</option>
           <option value="infographics">Infographics</option>
           <option value="ibd-living">Gastro Living</option>
@@ -3897,7 +3895,7 @@ body.sidebar-collapsed .nav-item-child { padding-left: 10px; }
 <div class="cat-bar" id="catBar-archive">
   <button class="cat-bar-btn active" data-cat="clinical-reviews" onclick="switchCategory('clinical-reviews')">Clinical Reviews</button>
   <button class="cat-bar-btn" data-cat="industry-news" onclick="switchCategory('industry-news')">Industry News</button>
-  <button class="cat-bar-btn" data-cat="op-eds" onclick="switchCategory('op-eds')">Op-Eds</button>
+  <button class="cat-bar-btn" data-cat="op-eds" onclick="switchCategory('op-eds')">Editorials</button>
   <button class="cat-bar-btn" data-cat="white-papers" onclick="switchCategory('white-papers')">White Papers</button>
   <button class="cat-bar-btn" data-cat="infographics" onclick="switchCategory('infographics')">Infographics</button>
   <button class="cat-bar-btn" data-cat="ibd-living" onclick="switchCategory('ibd-living')">Gastro Living</button>
@@ -3966,10 +3964,10 @@ body.sidebar-collapsed .nav-item-child { padding-left: 10px; }
         <button class="btn btn-outline btn-sm" onclick="loadPipeline()" title="Refresh">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:11px;height:11px;"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
         </button>
-        <!-- View Archive button -->
+        <button class="btn btn-outline btn-sm" id="pipelineArchivedToggle" onclick="togglePipelineArchived()" style="display:none;"></button>
         <button class="btn btn-orange btn-sm" onclick="switchTab('archive')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:11px;height:11px;"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
-          View Archive
+          View Library
         </button>
         <!-- Hidden wrapper kept so outside-click handler doesn't error -->
         <div id="pipelineNewWrap" style="display:none;"><div id="pipelineNewMenu"></div></div>
@@ -4210,8 +4208,8 @@ body.sidebar-collapsed .nav-item-child { padding-left: 10px; }
           </div>
           <!-- Op-Eds -->
           <div class="llm-cat-card">
-            <div class="llm-cat-name">Op-Eds</div>
-            <select id="llm-cat-op-eds" class="llm-quick-select" onchange="saveCategoryModel('op-eds',this.value);showToast('✓ Saved for Op-Eds')">
+            <div class="llm-cat-name">Editorials</div>
+            <select id="llm-cat-op-eds" class="llm-quick-select" onchange="saveCategoryModel('op-eds',this.value);showToast('✓ Saved for Editorials')">
               <option value="">— Use global default —</option>
               <optgroup label="── Recommended (Free) ──">
                 <option value="arcee-ai/trinity-large-preview:free">Arcee AI: Trinity Large ★</option>
@@ -5637,7 +5635,7 @@ body.sidebar-collapsed .nav-item-child { padding-left: 10px; }
         <div class="llm-section-header">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;flex-shrink:0;"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
           <div style="flex:1;">
-            <div class="llm-section-title" style="display:flex;align-items:center;gap:6px;">Hero Image Prompts<span class="info-tip" tabindex="0" role="img" aria-label="The prompt that drives AI hero image generation — for the in-app generator and automated runs. Use {topic} where the article subject should be inserted. Set a per-category override on the Categories page; this is the global default plus a reusable preset library." title="The prompt that drives AI hero image generation — for the in-app generator and automated runs. Use {topic} where the article subject should be inserted. Set a per-category override on the Categories page; this is the global default plus a reusable preset library."><svg><use href="#icon-info"/></svg></span></div>
+            <div class="llm-section-title" style="display:flex;align-items:center;gap:6px;">Hero Image Prompts<span class="info-tip" tabindex="0" role="img" aria-label="The prompt that drives AI hero image generation — for the in-app generator and automated runs. Use {topic} where the article subject should be inserted. Each image also gets a rotating visual approach (human scene, abstract, symbolic or still life): put {approach} where it should go, or it is added at the end. {neutralLeft} keeps the image full-bleed with no fade of its own, because the Health Hub adds its own fade and category colour; without it, the instruction is added for you. {photoStyle} adds the real-photograph instruction; without it, it is added at the end. Set a per-category override on the Categories page; this is the global default plus a reusable preset library." title="The prompt that drives AI hero image generation — for the in-app generator and automated runs. Use {topic} where the article subject should be inserted. Each image also gets a rotating visual approach (human scene, abstract, symbolic or still life): put {approach} where it should go, or it is added at the end. {neutralLeft} keeps the image full-bleed with no fade of its own, because the Health Hub adds its own fade and category colour; without it, the instruction is added for you. {photoStyle} adds the real-photograph instruction; without it, it is added at the end. Set a per-category override on the Categories page; this is the global default plus a reusable preset library."><svg><use href="#icon-info"/></svg></span></div>
           </div>
         </div>
         <div class="llm-section-body">
@@ -5731,7 +5729,7 @@ body.sidebar-collapsed .nav-item-child { padding-left: 10px; }
         <select id="schedCategory">
           <option value="clinical-reviews">IBD Clinical Reviews</option>
           <option value="industry-news">Gastroenterology Updates</option>
-          <option value="op-eds">Opinion &amp; Commentary</option>
+          <option value="op-eds">Editorials</option>
           <option value="white-papers">White Papers &amp; Guides</option>
           <option value="ibd-living">Gastro Living</option>
         </select>
@@ -5781,7 +5779,7 @@ const contentApi = {
   // /api/content/:id (see getArticleBody / viewArticleFromPipeline).
   async getAll()      { try { return await contentCache.refresh(); } catch { return []; } },
   async create(data)  { try { const r = await fetch('/api/content', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data) }); const out = r.ok ? await r.json() : null; if (out) contentCache.refresh(); return out; } catch { return null; } },
-  async update(id, d) { try { const r = await fetch(`/api/content/${id}`, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(d) }); toastAuthFailure(r.status, 'edit content'); const out = r.ok ? await r.json() : null; if (out) contentCache.refresh(); return out; } catch { return null; } },
+  async update(id, d) { try { const r = await fetch(`/api/content/${id}`, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(d) }); toastAuthFailure(r.status, 'edit content'); if (!r.ok) surfaceFactCheckRefusal(r.status, await r.json().catch(() => null)); const out = r.ok ? await r.json() : null; if (out) contentCache.refresh(); return out; } catch { return null; } },
   // Resolves to { ok, status } so callers can stop before updating local state.
   // DELETE is admin-only on the server; a refusal used to be swallowed here, so
   // the item vanished from the screen and came back on reload.
@@ -5795,6 +5793,285 @@ function toastAuthFailure(status, action) {
 }
 
 // ═══════════════════════════════════════════════════════════
+//  FACT-CHECK GATE — shared helpers (Phase 5b)
+//  The server refuses a forward move with 409 { error: 'fact_check_required',
+//  reason } when an article has no current passing fact check (lib/factcheck/
+//  enforce.js). The code between the two FACTCHECK-UI markers is pure: no DOM,
+//  no fetch. lib/factcheck/ui-helpers.test.js cuts it out of this file and runs
+//  it, so it may use no page global except escapeHtml (the test supplies one).
+// ═══════════════════════════════════════════════════════════
+// FACTCHECK-UI-BEGIN
+var FACT_CHECK_REASON_TEXT = {
+  no_report: 'The article has no fact check. Run the fact check.',
+  report_version: 'The fact check report is old. Run the fact check again.',
+  blocked: 'The fact check found a problem. Read the Fact check panel and fix the article.',
+  checks_failed: 'One or more checks need action. Read the Fact check panel and fix the article.',
+  bad_verdict: 'The fact check has no valid result. Run the fact check again.',
+  body_changed: 'The text changed after the fact check. Run the fact check again.',
+  title_changed: 'The title changed after the fact check. Run the fact check again.',
+  excerpt_changed: 'The excerpt changed after the fact check. Run the fact check again.',
+  category_changed: 'The category changed after the fact check. Run the fact check again.',
+  profile_changed: 'The check level of this category changed after the fact check. Run the fact check again.',
+  profile_missing: 'The fact check report is incomplete. Run the fact check again.',
+  hero_changed: 'The hero image changed after the fact check. Run the fact check again.',
+  hero_category_changed: 'The category changed after the hero image check. Run the fact check again.',
+  hero_not_checked: 'The hero image was not checked. Run the fact check again.',
+  hero_failed: 'The hero image did not meet the rules. Replace the image.',
+  hero_unchecked_fallback: 'The category image was not checked. Add a hero image to the article, then run the fact check.',
+  area_not_checked: 'Part of the article was not checked. Run the fact check again.',
+  needs_human_review: 'A corrected article needs a human review before it can go live.',
+  not_checked: 'The fact check did not finish. Run the fact check again.',
+  no_source: 'The article has no source record to check against.',
+  body_hash_missing: 'The fact check report is incomplete. Run the fact check again.',
+  title_hash_missing: 'The fact check report is incomplete. Run the fact check again.',
+  excerpt_hash_missing: 'The fact check report is incomplete. Run the fact check again.',
+  category_missing: 'The fact check report is incomplete. Run the fact check again.',
+  hero_hash_missing: 'The fact check report is incomplete. Run the fact check again.',
+  counts_invalid: 'The fact check report cannot be read. Run the fact check again.',
+  checks_invalid: 'The fact check report cannot be read. Run the fact check again.',
+  malformed: 'The fact check report cannot be read. Run the fact check again.',
+  check_error: 'The fact check report cannot be read. Run the fact check again.',
+  bad_target: 'The fact check report cannot be read. Run the fact check again.'
+};
+
+// Plain English for a 409 fact_check_required refusal, or null when the response is something else.
+function describeFactCheckRefusal(status, json) {
+  if (status !== 409 || !json || typeof json !== 'object') return null;
+  if (json.error === 'fact_check_off') return 'The fact check is switched off. Ask an admin to switch it on.';
+  if (json.error !== 'fact_check_required') return null;
+  // The code is a fixed word from the server. Keep only letters and underscores before it is shown.
+  var reason = typeof json.reason === 'string' ? json.reason.replace(/[^a-z_]/g, '').slice(0, 40) : '';
+  var why = FACT_CHECK_REASON_TEXT[reason] || 'The fact check did not pass.';
+  return 'Fact check required. ' + why + (reason ? ' (code: ' + reason + ')' : '');
+}
+
+// The same, for the "Run check again" button. A failed run gets its own sentence.
+function describeFactCheckRunError(status, json) {
+  var refusal = describeFactCheckRefusal(status, json);
+  if (refusal) return refusal;
+  if (status === 404) return 'The article was not found.';
+  if (status === 403) return 'Your role cannot run the fact check.';
+  if (status === 401) return 'Your session has expired. Sign in again.';
+  if (status === 503) return 'The fact check report could not be saved. Try again.';
+  return 'The fact check did not run. Try again.';
+}
+
+// The badge state of a stored report (full or slim form). `stale` is true when the caller knows
+// the article changed after the report was made: a stale report never shows pass.
+// A report with verdict "blocked" and reason "not_checked" means the check did not finish.
+function factCheckBadgeState(fc, stale) {
+  var none = function (title) { return { state: 'none', label: 'not checked', title: title }; };
+  if (!fc || typeof fc !== 'object' || Array.isArray(fc)) return none('No fact check yet');
+  if (stale || fc.stale === true) return none('The article changed after the fact check');
+  var reason = typeof fc.reason === 'string' ? fc.reason : '';
+  if (fc.verdict === 'pass') return { state: 'pass', label: 'pass', title: 'The fact check passed' };
+  if (fc.verdict === 'corrected') return { state: 'corrected', label: 'corrected', title: 'The fact check corrected the article' };
+  if (fc.verdict === 'blocked') {
+    if (reason === 'not_checked') return none('The fact check did not finish');
+    return { state: 'blocked', label: 'blocked', title: FACT_CHECK_REASON_TEXT[reason] || 'The fact check found a problem' };
+  }
+  return none('The fact check has no valid result');
+}
+
+// One short line for the panel: the check level of the stored report. Empty for an old report.
+function factCheckProfileText(fc) {
+  var p = fc && typeof fc === 'object' ? fc.profile : null;
+  return (p === 'strict' || p === 'standard' || p === 'light') ? 'Check level: ' + p : '';
+}
+
+function factCheckBadgeHtml(item, stale) {
+  var s = factCheckBadgeState(item && item.factCheck, stale);
+  return '<span class="fc-badge fc-' + s.state + '" title="' + escapeHtml(s.title) + '">Fact check: ' + escapeHtml(s.label) + '</span>';
+}
+
+// Is the stored report out of date for this item? Needs the FULL report (it holds the hashes) and
+// the item body, so it answers null (unknown) for the slim list form. hashFn(text) gives the same
+// SHA-256 hex as lib/factcheck/gate.js (UTF-8, null and undefined as ''). Mirrors reportMatchesItem
+// in lib/factcheck/enforce.js for the body, title, excerpt, category and hero image address.
+// This is only a hint for the screen: the server decides.
+async function factCheckStaleReason(item, hashFn) {
+  var fc = item && item.factCheck;
+  if (!fc || typeof fc !== 'object' || typeof fc.bodyHash !== 'string') return null;
+  if (typeof item.body !== 'string') return null;
+  try {
+    if (fc.bodyHash !== await hashFn(item.body)) return 'body_changed';
+    if (typeof fc.titleHash === 'string' && fc.titleHash !== await hashFn(item.title)) return 'title_changed';
+    if (typeof fc.excerptHash === 'string' && fc.excerptHash !== await hashFn(item.excerpt)) return 'excerpt_changed';
+    if (typeof fc.category === 'string' && fc.category !== (item.category == null ? 'uncategorised' : item.category)) return 'category_changed';
+    var heroArea = fc.areas && fc.areas.hero;
+    if (heroArea === 'not_applicable') {
+      if (item.heroImageUrl) return 'hero_changed';
+    } else if (typeof fc.heroSrcHash === 'string') {
+      if (!item.heroImageUrl || fc.heroSrcHash !== await hashFn(item.heroImageUrl)) return 'hero_changed';
+    }
+    return null;
+  } catch (e) { return null; }
+}
+
+// ── The found, fixed, rechecked loop ──────────────────────────────────────────
+// The server writes item.factCheckHistory (lib/factcheck/history.js). This code only reads it.
+var FC_HISTORY_TYPES = ['check', 'fix_proposed', 'fix_blocked', 'fix_applied', 'fix_rejected'];
+var FC_LOOP_TEXT = {
+  not_checked: 'Not checked',
+  problems_found: 'Problems found',
+  fix_proposed: 'Fix proposed: it waits for your decision',
+  text_fixed_image_open: 'Text fixed. The image still needs replacing',
+  fixed_and_passed: 'Fixed and passed',
+  passed_first: 'Passed first time'
+};
+
+// Mirrors loopStatus in lib/factcheck/history.js. A test runs both on the same histories.
+function factCheckLoopStatus(history, nowMs) {
+  var list = Array.isArray(history) ? history.filter(function (e) { return e && typeof e === 'object' && FC_HISTORY_TYPES.indexOf(e.type) >= 0; }) : [];
+  var checks = list.filter(function (e) { return e.type === 'check'; });
+  if (!checks.length) return 'not_checked';
+  var last = list[list.length - 1];
+  var lastCheck = checks[checks.length - 1];
+  var now = typeof nowMs === 'number' ? nowMs : Date.now();
+  if (last.type === 'fix_proposed') {
+    var exp = Date.parse(last.expiresAt);
+    if (isFinite(exp) && exp > now && lastCheck.verdict === 'blocked') return 'fix_proposed';
+  }
+  if (lastCheck.verdict === 'blocked') {
+    var lastFailed = Array.isArray(lastCheck.failed) ? lastCheck.failed : [];
+    var imageOnly = lastFailed.length > 0 && lastFailed.every(function (f) { return f && f.area === 'hero'; });
+    var textFixed = imageOnly && checks.slice(0, -1).some(function (c) {
+      return c.verdict === 'blocked' && c.bodyHash && c.bodyHash !== lastCheck.bodyHash &&
+        Array.isArray(c.failed) && c.failed.some(function (f) { return f && f.area !== 'hero'; });
+    });
+    return textFixed ? 'text_fixed_image_open' : 'problems_found';
+  }
+  var failedBefore = checks.slice(0, -1).some(function (c) { return c.verdict === 'blocked' && c.bodyHash && c.bodyHash !== lastCheck.bodyHash; });
+  return failedBefore ? 'fixed_and_passed' : 'passed_first';
+}
+
+// The sentence shown after "Apply fixes". The re-check reads the text only and keeps the old hero result,
+// so the stored report can still be blocked. Claim a pass only for a pass. Mention the image only when a
+// hero check needs action. Any other report, or no report, gets the neutral sentence.
+function factCheckFixDoneText(report) {
+  if (report && report.verdict === 'pass') return 'Fixes applied. The fact check passed on the new text.';
+  var checks = report && Array.isArray(report.checks) ? report.checks : [];
+  var heroOpen = checks.some(function (c) { return c && c.area === 'hero' && c.result === 'fail'; });
+  if (heroOpen) return 'Text fixed. The text passed its check. The image still needs replacing, then run the check again.';
+  return 'Text fixed. Run the check again.';
+}
+
+// The areas that still needed action when the fixer stopped, as one sentence: "Still needing action: Numbers (2), Claims (1)."
+// `open` is the list the server saved, { id, area, defect } each. An empty or odd list gives ''.
+var FC_OPEN_AREA_LABELS = { citation: 'Citation', numbers: 'Numbers', claims: 'Claims', title: 'Title' };
+function factCheckOpenText(open) {
+  var list = Array.isArray(open) ? open.filter(function (c) { return c && typeof c === 'object'; }) : [];
+  if (!list.length) return '';
+  var order = [];
+  var counts = {};
+  list.forEach(function (c) {
+    // Own keys only: an area such as "constructor" must not find a function on the object prototype.
+    var label = Object.prototype.hasOwnProperty.call(FC_OPEN_AREA_LABELS, c.area) ? FC_OPEN_AREA_LABELS[c.area] : 'Other';
+    if (!Object.prototype.hasOwnProperty.call(counts, label)) { counts[label] = 0; order.push(label); }
+    counts[label] += 1;
+  });
+  return 'Still needing action: ' + order.map(function (l) { return l + ' (' + counts[l] + ')'; }).join(', ') + '.';
+}
+
+// One sentence when the fixer cannot act on this report, or '' when it can try. This is only a hint
+// for the screen: the server (planCorrection in lib/factcheck/correct.js) decides and answers with its reason.
+function factCheckFixBlocker(fc) {
+  if (!fc || typeof fc !== 'object' || fc.verdict !== 'blocked') return '';
+  if (fc.reason === 'not_checked') return 'The check did not finish. Run the check again first.';
+  if (fc.reason === 'no_source') return 'The article has no source. Add a source, then run the check again.';
+  var fails = (Array.isArray(fc.checks) ? fc.checks : []).filter(function (c) { return c && c.result === 'fail'; });
+  // The hero stops the fixer only when it is the ONLY area that needs action. The fixer edits text and
+  // ignores the hero (planCorrection in correct.js), so a text problem next to a hero problem can still be fixed.
+  if (fails.length > 0 && fails.every(function (c) { return c.area === 'hero'; })) return 'The hero image did not meet the rules. A person must replace the image.';
+  if (fails.some(function (c) { return c.area === 'title' && c.defect === 1; })) return 'The title is about a different paper than the source. A person must fix this.';
+  if (fails.some(function (c) { return c.id === 'citation.author' || c.id === 'citation.journal_year'; })) return 'The article cites a different paper than the source. A person must fix this.';
+  return '';
+}
+
+var FC_FIX_ERROR_TEXT = {
+  fact_check_off: 'The fact check is switched off. Ask an admin to switch it on.',
+  no_current_report: 'The article changed after the check, or it has no report. Run the check again first.',
+  nothing_to_fix: 'The last check passed. There is nothing to fix.',
+  proposal_in_progress: 'A fix is already being prepared for this article. Wait a minute, then try again.',
+  source_unreadable: 'The source record could not be read. Try again.',
+  proposal_failed: 'The fix could not be prepared. Try again.',
+  confirmation_required: 'Confirm that you read the edits.',
+  no_proposal: 'There is no fix proposal for this article. Propose the fixes again.',
+  proposal_expired: 'The fix proposal expired. Propose the fixes again.',
+  proposal_stale: 'The article settings changed after the proposal (for example the category or the excerpt). Propose the fixes again.',
+  removals_need_confirmation: 'Confirm the removal of the sentences first.',
+  text_changed: 'The article changed after the check. The fix was not applied. Run the check again.',
+  applied_report_stale: 'The fix was written, but its report does not match the text. Run the check again.',
+  item_gone: 'The article was not found.',
+  not_applied: 'The fix was not applied.',
+  incomplete_result: 'The fix was not applied.',
+  not_corrected: 'The fix was not applied.'
+};
+
+function describeFactCheckFixError(status, json) {
+  if (status === 401) return 'Your session has expired. Sign in again.';
+  if (status === 403) return 'Your role cannot change the fact check.';
+  if (status === 404 && !(json && json.error === 'no_proposal')) return 'The article was not found.';
+  var code = json && typeof json.error === 'string' ? json.error.replace(/[^a-z_]/g, '').slice(0, 40) : '';
+  return FC_FIX_ERROR_TEXT[code] || 'The fix did not work. Try again.';
+}
+
+function factCheckHistoryLine(e) {
+  if (!e || typeof e !== 'object') return '';
+  var n = function (v) { return Number.isInteger(v) ? v : 0; };
+  if (e.type === 'check') {
+    if (e.verdict === 'pass') return 'Check passed';
+    if (e.reason === 'not_checked') return 'Check did not finish';
+    var f = Array.isArray(e.failed) ? e.failed.length : 0;
+    return 'Check found ' + f + ' problem' + (f === 1 ? '' : 's');
+  }
+  if (e.type === 'fix_proposed') return 'Fix proposed: ' + n(e.edits) + ' edit(s), ' + n(e.removals) + ' removal(s)';
+  if (e.type === 'fix_blocked') return 'No fix could be proposed' + (e.reason ? ': ' + e.reason : '') + (factCheckOpenText(e.open) ? '. ' + factCheckOpenText(e.open) : '');
+  if (e.type === 'fix_applied') return 'Fix approved and applied: ' + n(e.edits) + ' edit(s), ' + n(e.removals) + ' removal(s)';
+  if (e.type === 'fix_rejected') return 'Fix proposal rejected';
+  return '';
+}
+
+// The history as a list, oldest first: found, fixed, rechecked, with time and name.
+function factCheckTimelineHtml(history) {
+  var list = Array.isArray(history) ? history : [];
+  var rows = list.map(function (e) {
+    var line = factCheckHistoryLine(e);
+    if (!line) return '';
+    var when = e.at ? new Date(e.at) : null;
+    var meta = [];
+    if (when && !isNaN(when.getTime())) meta.push(when.toLocaleString('en-GB'));
+    if (e.actor) meta.push(String(e.actor));
+    return '<li class="fcp-tl-' + escapeHtml(String(e.type)) + '"><span class="fcp-tl-text">' + escapeHtml(line) + '</span>' +
+      (meta.length ? ' <span class="fcp-meta">' + escapeHtml(meta.join(' · ')) + '</span>' : '') + '</li>';
+  }).filter(Boolean);
+  return rows.length ? '<ol class="fcp-timeline">' + rows.join('') + '</ol>' : '';
+}
+// FACTCHECK-UI-END
+
+// Show a fact-check refusal as an error toast. Returns true when the response was one, so a
+// caller can skip its own generic error. Safe to call with any status and body.
+function surfaceFactCheckRefusal(status, json) {
+  var msg = describeFactCheckRefusal(status, json);
+  if (!msg) return false;
+  showToast(msg, true);
+  return true;
+}
+
+// For callers that would otherwise alert() the server's raw error. A 401 means the
+// 12-hour session cookie lapsed while this tab sat open (PUT /api/content/:id has
+// required a session since 2026-08-18): say so, and put the sign-in overlay back up
+// (bootAuth re-checks /api/auth/me and reveals it) instead of an opaque
+// "Not authenticated" alert. Returns true when the status was an auth failure and
+// has been handled, so the caller should only reset its button and stop.
+function handleAuthFailure(status, action) {
+  if (status !== 401 && status !== 403) return false;
+  toastAuthFailure(status, action);
+  if (status === 401) bootAuth();
+  return true;
+}
+
+// ═══════════════════════════════════════════════════════════
 //  SHARED CONTENT CACHE — one slim list, reused across every list
 //  tab (Pipeline / Distribution / Trash / Library / Operations Logs).
 //  Stale-while-revalidate: render instantly from the
@@ -5804,7 +6081,11 @@ function toastAuthFailure(status, action) {
 // ═══════════════════════════════════════════════════════════
 const contentCache = {
   list: null, sig: '', fetchedAt: 0, inflight: null,
-  _sig(items) { return items.length + ':' + items.reduce((m, i) => (i.updatedAt > m ? i.updatedAt : m), ''); },
+  // Archiving a post does not change updatedAt, so the archive state is in the signature too.
+  _sig(items) {
+    return items.length + ':' + items.reduce((m, i) => (i.updatedAt > m ? i.updatedAt : m), '') +
+      ':' + items.filter(i => i.archived).length + ':' + items.reduce((m, i) => (i.archivedAt > m ? i.archivedAt : m), '');
+  },
   async refresh() {
     if (this.inflight) return this.inflight;
     this.inflight = fetch('/api/content?slim=1', { credentials: 'same-origin' })
@@ -5921,7 +6202,7 @@ const INFOGRAPHIC_MODELS = [
 const CATEGORIES = [
   { id: 'clinical-reviews', label: 'Clinical Reviews' },
   { id: 'industry-news',    label: 'Industry News' },
-  { id: 'op-eds',           label: 'Op-Eds' },
+  { id: 'op-eds',           label: 'Editorials' },
   { id: 'white-papers',     label: 'White Papers' },
   { id: 'infographics',     label: 'Infographics' },
   { id: 'ibd-living',       label: 'Gastro Living' }
@@ -5976,7 +6257,7 @@ TONE & STYLE
 Write in clear, engaging journalistic prose — authoritative but accessible. Use correct clinical terminology with brief contextual explanation where needed. Active voice throughout. Convey genuine clinical relevance without sensationalism. Avoid phrases like "groundbreaking" or "revolutionary." Do not speculate beyond what the source states.
 
 STRUCTURE
-1. Headline (~10 words) — MUST start with "Gastro Health News: " followed by a clear, informative phrase. No clickbait.
+1. Headline (~10 words) — a clear, informative phrase describing what happened. No clickbait. Do NOT open the headline with a category label such as "Health News", "Healthcare News", or "Industry News".
 2. Lead Paragraph (50–75 words) — what happened, why it matters, who it affects.
 3. Background Context (75–125 words) — orient readers with relevant disease or treatment context from the source.
 4. Key Findings (150–200 words) — most important results or developments, plain numerical values, clearly attributed to the study authors or originating organisation.
@@ -5994,7 +6275,7 @@ If the underlying primary source cannot be identified from the material provided
 Never fabricate a citation, DOI, journal name, volume, or page range. Omit any detail you cannot establish from the source material rather than inventing it.
 
 OUTPUT FORMAT
-Output the article in markdown. The very first line MUST be the title prefixed with "# Gastro Health News: ..." All other section headers use "## ". Do NOT use "IBD Industry News", "IBD Health News", or any other variant — always start the title with "Gastro Health News: ".
+Output the article in markdown. The very first line MUST be the title prefixed with "# " (no other text on the first line). Do NOT add a category prefix to the title — no "Gastro Health News", "Vance Health News", "Healthcare News", "Industry News", "Clinical Review", or any other variant. The headline stands on its own. All other section headers use "## ".
 
 FORMATTING RULES
 Total length: 450–600 words. UK British English. Paraphrase throughout — do not reproduce verbatim text from the source. Attribute all findings clearly. Do not include advice to change clinical practice or medication. Add a disclaimer in small italic text at the bottom: This article is a journalistic summary for informational purposes only. It does not constitute clinical advice or a recommendation to alter treatment decisions.`;
@@ -6374,6 +6655,12 @@ let currentFile     = null;
 // creation time so reviewers see it in the email and the review page.
 let currentSourceLabel = null;
 let currentSourceUrl   = null;
+// Source packet of the article generateReview() just made. Sent with the save so a later
+// fact check can read what the article was written from. Cleared when another article is loaded.
+let generatedSource = null;
+function manualSourcePacket() {
+  return generatedSource || { kind: 'none', reason: 'no_source_text' };
+}
 let isGenerating    = false;
 let promptCollapsed = false;
 let activePromptId  = null;
@@ -6514,6 +6801,7 @@ function switchCategory(catId) {
 
   // Reset generation state
   rawArticleText = '';
+  generatedSource = null;
   extractedText  = '';
   currentFile    = null;
   heroImageUrl   = null;
@@ -11179,11 +11467,12 @@ function saveGodPrompt() { return saveMasterPrompt(); }
 // Drives AI hero image generation for the in-app generator AND automation runs.
 // {topic} in a prompt is replaced with the article subject at generation time.
 var HERO_PROMPT_DEFAULT = 'Professional editorial hero image for a clinical medical article about: {topic}. ' +
-  'Right-weighted composition: all visual elements (medical imagery, abstract scientific elements, soft patterns) on the RIGHT 60% of the frame; ' +
-  'LEFT 40% kept clean with a subtle navy-to-teal gradient for text overlay. ' +
-  'Style: clean modern medical/scientific aesthetic, professional photography or soft medical illustration, ' +
-  'navy (#0a1929) and teal (#00c9a7) brand palette, soft natural lighting, calm authoritative mood, no people’s faces, ' +
-  'widescreen 16:9 cinematic. ' +
+  'Visual approach: {approach} ' +
+  'Right-weighted composition: the main subject on the RIGHT of the frame; ' +
+  '{neutralLeft} ' +
+  'Style: {photoStyle} ' +
+  'Navy (#0a1929) and teal (#00c9a7) only as subtle accents on real objects, calm authoritative mood, no people’s faces, ' +
+  'widescreen 16:9. ' +
   'STRICTLY NO molecular imagery, chemical structures, atoms, molecules, DNA helices, ball-and-stick models, lab-glassware close-ups, or any cliche "science-y" molecule illustrations. ' +
   'Absolutely no text, words, letters, numbers, labels, captions, watermarks, logos, or typography anywhere in the image.';
 
@@ -11265,14 +11554,97 @@ async function saveStockProvider() {
   }
 }
 
-// Resolve the effective hero prompt for a category, with {topic} substituted.
+// Rotated per generation so heroes are not always people. Mirror of
+// HERO_VISUAL_APPROACHES in lib/social/media.js — keep the two lists in step.
+var HERO_VISUAL_APPROACHES = [
+  { id: 'human', weight: 1, text: 'Clinical scene: a documentary photograph of hands or a figure seen from behind in a clinical setting that is specific to the article subject (for example a consultation, an examination, a sample being handled or a measurement being taken), in a clinic, ward or laboratory and never in a home, with no faces shown.' },
+  { id: 'abstract', weight: 1, text: 'Close-up detail: NO people. A real close-up or macro photograph of one thing taken directly from the article subject (for example the supplement, capsule, device, sample or clinical item it discusses) on a clean clinical surface.' },
+  { id: 'symbolic', weight: 1, text: 'Setting: NO people. The real place where the article subject happens (for example a consulting room for a clinical study, a hospital laboratory for a test, a dietetics clinic or a pharmacy dispensing area for a nutrition or supplement topic; never a home or domestic kitchen), with one object in it that a reader links at once to the article subject. Not a generic metaphor.' },
+  { id: 'still-life', weight: 1, text: 'Editorial still life: NO people. A real tabletop photograph of objects named in or directly related to the article subject (for example the supplements, devices, samples or clinical items it discusses) on a clean white or pale grey surface in bright, even clinical light.' },
+];
+
+function pickHeroApproach(approaches) {
+  approaches = approaches || HERO_VISUAL_APPROACHES;
+  var total = approaches.reduce(function(n, a) { return n + a.weight; }, 0);
+  var r = Math.random() * total;
+  for (var i = 0; i < approaches.length; i++) {
+    if ((r -= approaches[i].weight) < 0) return approaches[i];
+  }
+  return approaches[approaches.length - 1];
+}
+
+// Mirror of the lifestyle profile in lib/social/media.js (heroStyleFor). Gastro Living keeps
+// warm real-life scenes; every other category gets the clinical look.
+var HERO_LIFESTYLE_APPROACHES = [
+  { id: 'human', weight: 2, text: 'Human scene: a candid documentary photograph of a person in a real-life moment that is specific to the article subject (for example the meal, test, treatment, symptom or daily task it discusses), shown as hands, a figure seen from behind, or a face turned away or out of frame (no identifiable faces).' },
+  { id: 'abstract', weight: 1, text: 'Close-up detail: NO people. A real close-up or macro photograph of one thing taken directly from the article subject (for example the food, ingredient, supplement, device, sample or clinical item it discusses).' },
+  { id: 'symbolic', weight: 1, text: 'Setting: NO people. The real place where the article subject happens (for example a clinic room for a clinical study, a hospital lab for a test, a kitchen table for a diet topic), with one object in it that a reader links at once to the article subject. Not a generic metaphor.' },
+  { id: 'still-life', weight: 1, text: 'Editorial still life: NO people. A real tabletop photograph of objects named in or directly related to the article subject (for example the foods, supplements, devices or clinical items it discusses) in natural window light with soft shadows.' },
+];
+var HERO_LIFESTYLE_PHOTO_STYLE =
+  'Real documentary photograph shot on a full-frame camera with a 50mm lens in natural light, ' +
+  'true-to-life colour and real textures. Not a 3D render, CGI or illustration; no plastic or ' +
+  'airbrushed look, no oversaturated colours, no glow or lens-flare effects.';
+function heroStyleFor(catId) {
+  return catId === 'ibd-living'
+    ? { approaches: HERO_LIFESTYLE_APPROACHES, photoStyle: HERO_LIFESTYLE_PHOTO_STYLE, clinicalRewrites: false }
+    : { approaches: HERO_VISUAL_APPROACHES, photoStyle: HERO_PHOTO_STYLE, clinicalRewrites: true };
+}
+
+// Every hero is full-bleed with no fade of its own: the Health Hub draws the fade and its own
+// per-category colour overlay there. Mirror of HERO_NEUTRAL_LEFT in lib/social/media.js.
+var HERO_NEUTRAL_LEFT =
+  'The scene fills the whole frame edge to edge, with natural detail on the left side too. ' +
+  'No fade, no gradient, no colour wash, no vignette and no blank or empty area anywhere in the image.';
+
+// Pushes every hero toward a real photograph rather than a render.
+// Mirror of HERO_PHOTO_STYLE in lib/social/media.js.
+var HERO_PHOTO_STYLE =
+  'Real documentary photograph shot on a full-frame camera with a 50mm lens in soft, even light, ' +
+  'true-to-life colour and real textures. Not a 3D render, CGI or illustration; no plastic or ' +
+  'airbrushed look, no oversaturated colours, no glow or lens-flare effects. ' +
+  'Clinical look: clean, bright, uncluttered and precise, in a neutral clinical setting, with cool white, pale grey and soft blue tones, ' +
+  'even diffuse light and tidy surfaces. Not cosy or domestic: no home kitchen, rustic wooden table, linen, potted plants, ' +
+  'candles or warm golden light.';
+
+// Resolve the effective hero prompt for a category, with {topic}, {approach},
+// {neutralLeft} and {photoStyle} substituted. A template saved before {neutralLeft}
+// existed has its old navy-to-teal gradient clause swapped for it, or gets it
+// appended. {photoStyle} is appended last when absent; old default style words are rewritten.
 function getResolvedHeroPrompt(catId, topic) {
   var perCat = heroPromptsConfig.categories && heroPromptsConfig.categories[catId];
   var tmpl = (perCat && perCat.trim()) ? perCat : (heroPromptsConfig.default || HERO_PROMPT_DEFAULT);
+  // Rewrite old default style words in the template only (mirror of LEGACY_STYLE_REWRITES).
+  tmpl = tmpl.replace(/,?\s*\bor soft illustration\b(?!s)/gi, '')
+    .replace(/\bbrand palette for the visual elements\b/gi, 'only as subtle accents on real objects')
+    .replace(/\b16:9 cinematic\b/gi, '16:9');
+  var style = heroStyleFor(catId);
+  // Clinical rewrites apply to every category except the lifestyle one (Gastro Living).
+  if (style.clinicalRewrites) {
+    tmpl = tmpl.replace(/\bwellness article about (?:the )?(?:living with|managing) a gastro condition article\b/gi, 'clinical medical article about')
+      .replace(/\bpatient[- ]friendly[,\s]+(?=clinical\b)/gi, '')
+      .replace(/\bpatient[- ]friendly\b/gi, 'clinical')
+      .replace(/\bhospitals,\s*doctors,\s*/gi, '')
+      .replace(/\blab-glassware close-ups\b/gi, 'laboratory glassware as the main subject');
+  }
   var t = (topic || '').trim() || 'healthcare clinical medicine';
+  var approach = pickHeroApproach(style.approaches).text;
   var hasToken = /\{topic\}|\{title\}/i.test(tmpl);
-  var filled = tmpl.replace(/\{topic\}/gi, t).replace(/\{title\}/gi, t);
-  return hasToken ? filled : (filled + ' Subject: ' + t + '.');
+  var hasApproach = /\{approach\}/i.test(tmpl);
+  var hasNeutral = /\{neutralLeft\}/i.test(tmpl);
+  var hasPhoto = /\{photoStyle\}/i.test(tmpl);
+  var filled = tmpl.replace(/\{topic\}/gi, t).replace(/\{title\}/gi, t).replace(/\{approach\}/gi, approach)
+    .replace(/\{neutralLeft\}/gi, HERO_NEUTRAL_LEFT)
+    .replace(/\{photoStyle\}/gi, style.photoStyle);
+  if (!hasNeutral) {
+    // Clause match stops at ';' too, so the old default keeps its "RIGHT 60%" clause.
+    var swapped = filled.replace(/[^.;]*navy-to-teal gradient[^.;]*[.;]?/gi, ' ' + HERO_NEUTRAL_LEFT).replace(/\s{2,}/g, ' ').trim();
+    filled = swapped !== filled.trim() ? swapped : (filled + ' ' + HERO_NEUTRAL_LEFT);
+  }
+  if (!hasToken) filled += ' Subject: ' + t + '.';
+  if (!hasApproach) filled += ' Visual approach: ' + approach;
+  if (!hasPhoto) filled += ' ' + style.photoStyle;
+  return filled;
 }
 
 async function saveHeroPromptDefault() {
@@ -11470,7 +11842,7 @@ async function callLLM(prompt, opts) {
   return await callOpenRouter(fullPrompt, getApiKey(), model);
 }
 
-function showToast(msg) {
+function showToast(msg, isError) {
   var toast = document.getElementById('llmToast');
   if (!toast) {
     toast = document.createElement('div');
@@ -11479,9 +11851,12 @@ function showToast(msg) {
     document.body.appendChild(toast);
   }
   toast.textContent = '\u2713 ' + msg;
+  // An error toast is red, has no tick and stays longer, so a refusal can be read.
+  toast.style.background = isError ? 'var(--critical)' : 'var(--vance-dark)';
+  if (isError) toast.textContent = msg;
   toast.style.opacity = '1';
   clearTimeout(toast._t);
-  toast._t = setTimeout(function() { toast.style.opacity = '0'; }, 2200);
+  toast._t = setTimeout(function() { toast.style.opacity = '0'; }, isError ? 9000 : 2200);
 }
 
 // ── Shared utility helpers ────────────────────────────────────────────────────
@@ -11519,8 +11894,13 @@ async function apiFetch(path, opts) {
     var text = await res.text().catch(() => res.statusText);
     // Handlers answer with `{ "error": "…" }`. Unwrap it so the message that
     // reaches a toast is the sentence the server wrote, not raw JSON.
-    try { var body = JSON.parse(text); if (body && body.error) text = body.error; } catch (_) {}
-    throw new Error(text || res.statusText);
+    var body = null;
+    try { body = JSON.parse(text); if (body && body.error) text = body.error; } catch (_) {}
+    // status and body stay on the error, so a caller can read a fact-check refusal's reason code.
+    var apiErr = new Error(text || res.statusText);
+    apiErr.status = res.status;
+    apiErr.body = body;
+    throw apiErr;
   }
   var ct = res.headers.get('content-type') || '';
   return ct.includes('application/json') ? res.json() : res.text();
@@ -11557,19 +11937,28 @@ function loadAutomation() {
   updateInboxBadge();
 }
 
+var _showArchivedRules = false;
+
 async function loadAutoRules() {
   var list = document.getElementById('autoRulesList');
   if (!list) return;
   list.innerHTML = '<p style="color:var(--text-muted);text-align:center;padding:20px 0;">Loading rules...</p>';
   try {
-    var rules = await apiFetch('/api/automation/rules');
-    if (!rules || !rules.length) {
+    var allRules = await apiFetch('/api/automation/rules');
+    if (!allRules || !allRules.length) {
       list.innerHTML = '<p style="color:var(--text-muted);text-align:center;padding:40px 0;">No automation rules yet. Click <strong>+ New Rule</strong> to get started.</p>';
       return;
     }
+    // Archived rules are hidden unless the user switches them on.
+    var archivedCount = allRules.filter(function(r) { return r.archived; }).length;
+    var rules = _showArchivedRules ? allRules : allRules.filter(function(r) { return !r.archived; });
+    var archivedToggle = archivedCount
+      ? '<div style="text-align:right;"><a href="#" onclick="event.preventDefault();_showArchivedRules=!_showArchivedRules;loadAutoRules();" style="font-size:0.75rem;font-weight:700;color:var(--vance-dark);text-decoration:underline;">' +
+          (_showArchivedRules ? 'Hide archived' : 'Show archived (' + archivedCount + ')') + '</a></div>'
+      : '';
 
     // Group rules by category, following the canonical CATEGORIES order
-    var html = '';
+    var html = archivedToggle;
     var assigned = new Set();
     CATEGORIES.forEach(function(cat) {
       var catRules = rules.filter(function(r) { return r.category === cat.id; });
@@ -11621,11 +12010,12 @@ function renderRuleCard(rule) {
         : '');
 
   return '<div class="auto-rule-card" id="ruleCard-' + escHtml(rule.id) + '">' +
-    '<div class="auto-rule-dot ' + (rule.enabled ? 'enabled' : 'disabled') + '" title="' + (rule.enabled ? 'Active' : 'Paused') + '"></div>' +
+    '<div class="auto-rule-dot ' + (rule.enabled ? 'enabled' : 'disabled') + '" title="' + (rule.archived ? 'Archived' : (rule.enabled ? 'Active' : 'Paused')) + '"></div>' +
     '<div class="auto-rule-info">' +
-      '<div class="auto-rule-name">' + escHtml(rule.name) + subCatBadge + '</div>' +
+      '<div class="auto-rule-name">' + escHtml(rule.name) + subCatBadge +
+        (rule.archived ? '<span style="' + badgeBase + 'background:#6b7280;">Archived</span>' : '') + '</div>' +
       '<div class="auto-rule-meta">' + escHtml(rule.category) + ' &middot; ' + triggerLabel + ' &middot; ' +
-        '<a href="#" onclick="event.preventDefault();openSourcesFilesModal(\'' + rId + '\',\'' + rName + '\');" style="color:var(--vance-dark);font-weight:700;text-decoration:underline;">' +
+        '<a href="#" onclick="event.preventDefault();openSourcesFilesModal(\'' + rId + '\',\'' + rName + '\',' + (rule.archived ? 'true' : 'false') + ');" style="color:var(--vance-dark);font-weight:700;text-decoration:underline;">' +
           sources.length + ' source' + (sources.length !== 1 ? 's' : '') +
         '</a>' +
         ' &middot; ' + reviewLabel + ' &middot; ' + notifLabel + '</div>' +
@@ -11638,11 +12028,13 @@ function renderRuleCard(rule) {
         '</a></div>' +
     '</div>' +
     '<div class="auto-rule-actions">' +
-      '<button style="' + btnStyle + '" title="' + (rule.enabled ? 'Pause rule' : 'Resume rule') + '" onclick="toggleAutoRule(\'' + rId + '\',' + (!rule.enabled) + ')">' + (rule.enabled ? '&#9646;&#9646;' : '&#9654;') + '</button>' +
-      '<button style="' + btnStyle + 'color:var(--vance-primary);border-color:var(--vance-primary);" title="Run now" onclick="runRuleNow(\'' + rId + '\')">&#9654; Run</button>' +
+      (rule.archived ? '' :
+        '<button style="' + btnStyle + '" title="' + (rule.enabled ? 'Pause rule' : 'Resume rule') + '" onclick="toggleAutoRule(\'' + rId + '\',' + (!rule.enabled) + ')">' + (rule.enabled ? '&#9646;&#9646;' : '&#9654;') + '</button>' +
+        '<button style="' + btnStyle + 'color:var(--vance-primary);border-color:var(--vance-primary);" title="Run now" onclick="runRuleNow(\'' + rId + '\')">&#9654; Run</button>') +
       '<button style="' + btnStyle + 'color:var(--vance-dark);border-color:var(--vance-dark);" title="View generated articles" onclick="viewRuleGenerated(\'' + rId + '\',\'' + rName + '\')">&#128203; Generated</button>' +
       '<button style="' + btnStyle + '" title="Clone rule" onclick="cloneAutoRule(\'' + rId + '\')">&#10697;</button>' +
       '<button style="' + btnStyle + '" title="Edit rule" onclick="openRuleWizard(\'' + rId + '\')">&#9998;</button>' +
+      '<button style="' + btnStyle + '" title="' + (rule.archived ? 'Restore rule (stays paused)' : 'Archive rule (pauses it and hides it)') + '" onclick="archiveAutoRule(\'' + rId + '\',' + (!rule.archived) + ')">' + (rule.archived ? '&#8617; Restore' : '&#128451; Archive') + '</button>' +
       '<button style="' + btnStyle + 'color:#ef4444;border-color:#ef4444;" title="Delete rule" onclick="deleteAutoRuleConfirm(\'' + rId + '\',\'' + rName + '\')">&#128465;</button>' +
     '</div>' +
   '</div>';
@@ -11653,6 +12045,17 @@ async function toggleAutoRule(id, enabled) {
     await apiFetch('/api/automation/rules/' + id, { method: 'PATCH', body: JSON.stringify({ enabled: enabled }) });
     loadAutoRules();
   } catch (err) { showToast('Failed to update rule: ' + err.message); }
+}
+
+// Archive pauses the rule (enabled:false) and hides it from the default list.
+// Restore clears the flag but leaves the rule paused, so it never restarts by surprise.
+async function archiveAutoRule(id, archived) {
+  try {
+    var body = archived ? { archived: true, enabled: false } : { archived: false };
+    await apiFetch('/api/automation/rules/' + id, { method: 'PATCH', body: JSON.stringify(body) });
+    loadAutoRules();
+    showToast(archived ? 'Rule archived' : 'Rule restored (paused)');
+  } catch (err) { showToast('Archive failed: ' + err.message); }
 }
 
 async function cloneAutoRule(id) {
@@ -11677,7 +12080,7 @@ function deleteAutoRuleConfirm(id, name) {
 }
 
 // ── Sources files modal (Task 6) ────────────────────────────────────────────
-async function openSourcesFilesModal(ruleId, ruleName) {
+async function openSourcesFilesModal(ruleId, ruleName, archived) {
   var existing = document.getElementById('sourcesFilesModal');
   if (existing) existing.remove();
   var el = document.createElement('div');
@@ -11699,7 +12102,8 @@ async function openSourcesFilesModal(ruleId, ruleName) {
         '<span id="sourcesFilesSelCount" style="font-size:0.7rem;color:var(--text-muted);">0 selected</span>' +
         '<div style="display:flex;gap:8px;">' +
           '<button class="btn btn-outline btn-sm" onclick="document.getElementById(\'sourcesFilesModal\').remove()">Close</button>' +
-          '<button class="btn btn-orange btn-sm" id="sourcesFilesRunBtn" onclick="runRuleWithSelectedFiles(\'' + ruleId + '\')">▶ Re-process selected</button>' +
+          // An archived rule cannot run (the server refuses it), so the window is read-only.
+          (archived ? '' : '<button class="btn btn-orange btn-sm" id="sourcesFilesRunBtn" onclick="runRuleWithSelectedFiles(\'' + ruleId + '\')">▶ Re-process selected</button>') +
         '</div>' +
       '</div>' +
     '</div>';
@@ -11762,6 +12166,15 @@ function updateSourceFilesSelCount() {
   if (el) el.textContent = n + ' selected';
 }
 
+// A run that could not take the rule's lock did not look at the sources at all,
+// so it must not be reported as "no new items" or "no matching files". Returns
+// the message to show, or '' when the run was not skipped.
+function runLockSkipMessage(result) {
+  return result && result.skipped && result.skipped.length
+    ? 'Run skipped — an earlier run of this rule is still in progress. Wait about 5 minutes, then run it again.'
+    : '';
+}
+
 async function runRuleWithSelectedFiles(ruleId) {
   var checked = Array.prototype.slice.call(document.querySelectorAll('#sourcesFilesBody .src-file-cb:checked'));
   var names = checked.map(function(cb) { return cb.dataset.name; });
@@ -11772,7 +12185,7 @@ async function runRuleWithSelectedFiles(ruleId) {
     var result = await apiFetch('/api/automation/run', { method:'POST', body: JSON.stringify({ ruleId: ruleId, forceFiles: names }) });
     var msg = result && result.processed > 0
       ? 'Re-processed ' + result.processed + ' file(s).'
-      : 'No matching files were re-processed.';
+      : (runLockSkipMessage(result) || 'No matching files were re-processed.');
     showAutoMessage(msg, result && result.processed > 0 ? 'success' : 'warn');
     if (result && result.errors && result.errors.length) result.errors.slice(0, 5).forEach(function(e) { showAutoMessage(e, 'error'); });
     loadAutoRules();
@@ -11822,10 +12235,11 @@ async function confirmRunRuleNow(id) {
   showAutoMessage('Running rule…', 'info');
   try {
     var result = await apiFetch('/api/automation/run', { method: 'POST', body: JSON.stringify({ ruleId: id }) });
+    var skipMsg = runLockSkipMessage(result);
     var msg = result && result.processed > 0
       ? 'Rule triggered — ' + result.processed + ' job' + (result.processed !== 1 ? 's' : '') + ' created. Check Operations Logs.'
-      : 'Rule ran — no new items found in sources.';
-    showAutoMessage(msg, result && result.processed > 0 ? 'success' : 'info');
+      : (skipMsg || 'Rule ran — no new items found in sources.');
+    showAutoMessage(msg, result && result.processed > 0 ? 'success' : (skipMsg ? 'warn' : 'info'));
     if (result && result.errors && result.errors.length) {
       result.errors.slice(0, 5).forEach(function(e) { showAutoMessage(e, 'error'); });
     }
@@ -13210,7 +13624,7 @@ function bibAddFromSearch(idx) {
   var r = _bibSearchResults[idx];
   if (!r) return;
   if (_bibPapers.some(function(p) { return (p.doi && p.doi === r.doi) || p.title === r.title; })) return;
-  _bibPapers.push({ title: r.title, authors: r.authors || [], journal: r.journal || '', year: r.year, doi: r.doi || '', url: r.url || '', abstract: r.abstract || '', source: r.source || 'pubmed' });
+  _bibPapers.push({ title: r.title, authors: r.authors || [], journal: r.journal || '', year: r.year, doi: r.doi || '', url: r.url || '', abstract: r.abstract || '', pmid: r.pmid || '', volume: r.volume || '', issue: r.issue || '', pages: r.pages || '', source: r.source || 'pubmed' });
   _bibRenderPapersList();
   var resultsDiv = document.getElementById('bibSearchResults');
   if (resultsDiv && _bibSearchResults.length) resultsDiv.innerHTML = _bibRenderSearchResults();
@@ -13883,7 +14297,7 @@ async function approveAutoJob(jobId) {
     document.getElementById('autoInboxDetail').innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-muted);">Select an item to review</div>';
     loadAutoInbox();
     updateInboxBadge();
-  } catch (err) { showToast('Failed: ' + err.message); }
+  } catch (err) { if (!surfaceFactCheckRefusal(err.status, err.body)) showToast('Failed: ' + err.message); }
 }
 
 async function rejectAutoJob(jobId) {
@@ -14175,6 +14589,11 @@ async function generateReview() {
       showProgress(true, 25, 'Sending request...');
       const result = await attemptGeneration(model, systemPrompt, sourceText);
       rawArticleText = sanitizeGeneratedMarkdown(result.text);
+      // The exact text the model was given (attemptGeneration cuts it at 60000 characters).
+      const sentSource = (sourceText || '').length > 60000 ? sourceText.substring(0, 60000) : sourceText;
+      generatedSource = sentSource && sentSource.trim()
+        ? { kind: 'manual', rawText: sentSource, title: currentSourceLabel || null, url: currentSourceUrl || null }
+        : { kind: 'none', reason: 'no_source_text' };
       document.getElementById('articleContent').innerHTML = formatArticleHTML(rawArticleText);
       document.getElementById('wordCount').textContent = countBodyProse(rawArticleText).toLocaleString() + ' words';
       const badge = document.getElementById('modelUsedBadge');
@@ -14487,6 +14906,7 @@ async function saveReviewToArchive() {
       ...(typeof currentSourceLabel !== 'undefined' && currentSourceLabel ? { sourceDocName: currentSourceLabel } : {}),
       ...(typeof currentSourceUrl !== 'undefined' && currentSourceUrl ? { sourceDocUrl: currentSourceUrl } : {}),
       ...(promptName ? { promptName } : {}),
+      source: manualSourcePacket(),
     });
   } catch (_) { /* KV create failed — fall through to GitHub-only save */ }
   if (created) {
@@ -14603,6 +15023,7 @@ async function viewArticleFromPipeline(itemId) {
 
   const text = item.body || item.content || item.text || '';
   rawArticleText = text;
+  generatedSource = null;
   // Clear residual alerts from prior article views (e.g. "Published to WordPress!")
   if (typeof hideAlert === 'function') hideAlert('generateAlert');
   // Title display
@@ -14628,6 +15049,8 @@ async function viewArticleFromPipeline(itemId) {
   // renders an "Inline notes" panel above the body. No-op when the article
   // has no rejection comments with highlights attached.
   if (typeof applyArticleHighlights === 'function') applyArticleHighlights(item);
+  // Fact check panel above the body (full report for a signed-in user).
+  if (typeof renderFactCheckPanel === 'function') renderFactCheckPanel(item);
   document.getElementById('articleOutput').classList.add('visible');
   const emptyEl = document.getElementById('emptyState');
   if (emptyEl) emptyEl.style.display = 'none';
@@ -14701,13 +15124,25 @@ async function approveFromToolbar() {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: 'approved' }),
     });
+    if (handleAuthFailure(r.status, 'approve')) {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:11px;height:11px;"><polyline points="20 6 9 17 4 12"/></svg> Approve';
+      }
+      return;
+    }
     const data = await r.json();
-    if (!r.ok) throw new Error(data.error || r.statusText);
+    if (!r.ok) {
+      const refused = surfaceFactCheckRefusal(r.status, data);
+      const err = new Error(data.error || r.statusText);
+      err.shown = refused;
+      throw err;
+    }
     if (typeof showToast === 'function') showToast('Approved');
     if (btn) btn.style.display = 'none';
     loadReviewRequestCard();
   } catch (e) {
-    alert('Approve failed: ' + e.message);
+    if (!e.shown) alert('Approve failed: ' + e.message);
     if (btn) {
       btn.disabled = false;
       btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:11px;height:11px;"><polyline points="20 6 9 17 4 12"/></svg> Approve';
@@ -14742,6 +15177,12 @@ async function approveCurrentArticle() {
         } catch(e) {}
         return;
       }
+      // A fact-check refusal is final: say why and stop. Do not fall through to the direct publish.
+      const jobErr = await res.json().catch(function() { return null; });
+      if (surfaceFactCheckRefusal(res.status, jobErr)) {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:11px;height:11px;"><polyline points="20 6 9 17 4 12"/></svg> Approve &amp; Publish'; }
+        return;
+      }
     }
     // Fallback: direct publish (for articles already in 'approved' state)
     const pubRes = await fetch('/api/publish', {
@@ -14757,7 +15198,7 @@ async function approveCurrentArticle() {
       if (wpBtn && data.wpPostUrl) { wpBtn.href = data.wpPostUrl; wpBtn.style.display = ''; }
     } else {
       const err = await pubRes.json();
-      showToast('Publish failed: ' + (err.error || 'Unknown error'));
+      if (!surfaceFactCheckRefusal(pubRes.status, err)) showToast('Publish failed: ' + (err.error || 'Unknown error'));
       if (btn) { btn.disabled = false; btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:11px;height:11px;"><polyline points="20 6 9 17 4 12"/></svg> Approve &amp; Publish'; }
     }
   } catch(err) {
@@ -15119,6 +15560,331 @@ function applyArticleHighlights(item) {
   });
 }
 
+// ═══════════════════════════════════════════════════════════
+//  FACT CHECK PANEL — sits above the article body, like the comments panel.
+//  A signed-in user gets the full report (every check, quote and edit) and a
+//  "Run check again" button. A caller without a session gets only the verdict.
+//  The pure helpers (badge state, refusal text, stale hint) are in the
+//  FACTCHECK-UI block near contentApi.
+// ═══════════════════════════════════════════════════════════
+var FC_AREA_LABELS = { citation: 'Citation', numbers: 'Numbers', claims: 'Claims', title: 'Title', hero: 'Hero image' };
+// What a result means for the reader. "Needs action" stops the article moving forward; the others do not.
+var FC_RESULT_LABELS = { fail: 'Needs action', note: 'For information', pass: 'Passed' };
+var _fcItem = null;
+
+// SHA-256 as hex, the same text the server hashes (lib/factcheck/gate.js): UTF-8, null as ''.
+async function fcSha256Hex(s) {
+  var bytes = new TextEncoder().encode(String(s == null ? '' : s));
+  var buf = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.prototype.map.call(new Uint8Array(buf), function(b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+}
+
+function _fcCheckHtml(c) {
+  if (!c || typeof c !== 'object') return '';
+  var result = String(c.result || '');
+  // The raw word of the result is not shown: "fail" reads as a fault. The rule number stays as a tooltip.
+  var head = escapeHtml(FC_AREA_LABELS[c.area] || String(c.area || '')) + ' &middot; ' + escapeHtml(FC_RESULT_LABELS[result] || 'Result');
+  var rule = c.defect ? ' title="Rule ' + escapeHtml(String(c.defect)) + '"' : '';
+  return '<div class="fcp-item ' + escapeHtml(result) + '">' +
+    '<div class="fcp-item-head"' + rule + '>' + head + '</div>' +
+    (c.detail ? '<div class="fcp-detail">' + escapeHtml(String(c.detail)) + '</div>' : '') +
+    (c.excerpt ? '<div class="fcp-quote"><b>Article text:</b> ' + escapeHtml(String(c.excerpt)) + '</div>' : '') +
+    (c.quote ? '<div class="fcp-quote"><b>Source quote:</b> ' + escapeHtml(String(c.quote)) + '</div>' : '') +
+  '</div>';
+}
+
+// Splits the checks by what the reader must do. Only "action" stays in view. "info" (For information)
+// and "passed" sit in closed lists, so the panel stays short.
+function fcSplitChecks(checks) {
+  var out = { action: [], info: [], passed: [] };
+  (Array.isArray(checks) ? checks : []).forEach(function(c) {
+    if (!c || typeof c !== 'object') return;
+    if (c.result === 'pass') out.passed.push(c);
+    else if (c.result === 'note') out.info.push(c);
+    else out.action.push(c);
+  });
+  return out;
+}
+
+// `proposed` is true for the review of a fix that waits for a decision: the edit is not applied yet,
+// and an edit that removes a sentence is marked, because it needs its own confirmation.
+function _fcEditHtml(e, n, proposed) {
+  if (!e || typeof e !== 'object') return '';
+  var removal = proposed && e.area !== 'citation' && e.after === '';
+  return '<div class="fcp-item' + (removal ? ' fcp-removal' : '') + '">' +
+    '<div class="fcp-item-head">Edit ' + (n + 1) + ' &middot; ' + escapeHtml(FC_AREA_LABELS[e.area] || String(e.area || '')) +
+      ' &middot; ' + (proposed ? (removal ? 'removes the sentence' : 'proposed') : (e.applied ? 'applied' : 'not applied')) + '</div>' +
+    (e.before ? '<div class="fcp-before"><b>Before:</b> ' + escapeHtml(String(e.before)) + '</div>' : '') +
+    (e.after ? '<div class="fcp-after"><b>After:</b> ' + escapeHtml(String(e.after)) + '</div>' : '<div class="fcp-after"><b>After:</b> (removed)</div>') +
+    (e.reason ? '<div class="fcp-detail">' + escapeHtml(String(e.reason)) + '</div>' : '') +
+  '</div>';
+}
+
+function renderFactCheckPanel(item) {
+  var articleEl = document.getElementById('articleContent');
+  if (!articleEl || !articleEl.parentNode) return;
+  var prev = document.getElementById('factCheckPanel');
+  if (prev) prev.remove();
+  _fcItem = item || null;
+  if (!item || !item.id) return;
+
+  var fc = (item.factCheck && typeof item.factCheck === 'object') ? item.factCheck : null;
+  var full = !!(fc && Array.isArray(fc.checks));
+  var s = factCheckBadgeState(fc);
+  var panel = document.createElement('div');
+  panel.id = 'factCheckPanel';
+  panel.className = 'fc-' + s.state;
+
+  var when = fc && fc.checkedAt ? new Date(fc.checkedAt) : null;
+  var meta = [];
+  if (when && !isNaN(when.getTime())) meta.push('Checked ' + when.toLocaleString('en-GB'));
+  if (fc && fc.mode) meta.push('Mode: ' + fc.mode);
+  var levelText = factCheckProfileText(fc);
+  if (levelText) meta.push(levelText);
+  var head = '<div class="fcp-head"><span class="fcp-title">Fact check</span>' + factCheckBadgeHtml(item) +
+    (meta.length ? '<span class="fcp-meta">' + escapeHtml(meta.join(' · ')) + '</span>' : '') + '</div>';
+
+  // No session: the verdict only. The report holds source quotes.
+  if (!_currentUser) {
+    panel.innerHTML = head;
+    articleEl.parentNode.insertBefore(panel, articleEl);
+    return;
+  }
+
+  var body = '';
+  // The loop: found, fixed, rechecked. Items checked before the history existed have none yet.
+  var history = Array.isArray(item.factCheckHistory) ? item.factCheckHistory : [];
+  var loop = factCheckLoopStatus(history);
+  if (history.length) {
+    body += '<p class="fcp-loop fcp-loop-' + escapeHtml(loop) + '"><b>' + escapeHtml(FC_LOOP_TEXT[loop]) + '</b></p>' + factCheckTimelineHtml(history);
+  }
+  if (!fc) {
+    body += '<p class="fcp-reason">No fact check has run on this article.</p>';
+  } else {
+    var reasonText = (fc.verdict !== 'pass' && fc.reason) ? FACT_CHECK_REASON_TEXT[String(fc.reason)] : '';
+    if (reasonText) body += '<p class="fcp-reason">' + escapeHtml(reasonText) + '</p>';
+    body += '<div class="callout warning fcp-stale" hidden><div class="c-body"></div></div>';
+    if (fc.areas && typeof fc.areas === 'object') {
+      body += '<div class="fcp-areas">' + Object.keys(fc.areas).map(function(k) {
+        var v = String(fc.areas[k]);
+        return '<span class="fcp-area' + (v === 'checked' ? ' checked' : '') + '">' + escapeHtml(FC_AREA_LABELS[k] || k) + ': ' + escapeHtml(v.replace(/_/g, ' ')) + '</span>';
+      }).join('') + '</div>';
+    }
+    if (!full) {
+      body += '<p class="fcp-reason">The detail of this report is not loaded. Run the check again to see it.</p>';
+    } else {
+      var split = fcSplitChecks(fc.checks);
+      if (split.action.length) body += '<div class="fcp-subhead">Needs action (' + split.action.length + ')</div>' +
+        split.action.map(_fcCheckHtml).join('');
+      if (split.info.length) body += '<details><summary>For information (' + split.info.length + ')</summary>' + split.info.map(_fcCheckHtml).join('') + '</details>';
+      if (split.passed.length) body += '<details><summary>Checks passed (' + split.passed.length + ')</summary>' + split.passed.map(_fcCheckHtml).join('') + '</details>';
+      if (!fc.checks.length) body += '<p class="fcp-reason">The report holds no checks.</p>';
+      if (fc.checksOmitted) body += '<p class="fcp-meta">' + escapeHtml(String(fc.checksOmitted)) + ' more checks are not shown.</p>';
+      if (Array.isArray(fc.edits) && fc.edits.length) {
+        body += '<div class="fcp-subhead">Edits (' + fc.edits.length + ')</div>' + fc.edits.map(_fcEditHtml).join('');
+      }
+      if (Array.isArray(fc.notes) && fc.notes.length) {
+        body += '<div class="fcp-subhead">Notes</div>' + fc.notes.map(function(n) { return '<div class="fcp-item note"><div class="fcp-detail">' + escapeHtml(String(n)) + '</div></div>'; }).join('');
+      }
+    }
+  }
+  var fixBlocker = (fc && fc.verdict === 'blocked') ? factCheckFixBlocker(fc) : '';
+  var canFix = isContentPlus() && !!fc && fc.verdict === 'blocked' && !fixBlocker && full;
+  if (isContentPlus() && fixBlocker) body += '<p class="fcp-reason">' + escapeHtml(fixBlocker) + '</p>';
+  // The fixer changes the text only. When the image also needs action, say so next to the button.
+  var heroOpen = !!fc && Array.isArray(fc.checks) && fc.checks.some(function (c) { return c && c.result === 'fail' && c.area === 'hero'; });
+  if (canFix && heroOpen) body += '<p class="fcp-reason">The image still needs a person. A text fix does not change the image.</p>';
+  body += '<div id="fcFixReview"></div>';
+  if (isContentPlus()) {
+    body += '<div class="fcp-actions">' +
+      (canFix ? '<button type="button" class="btn btn-navy btn-sm" id="fcFixBtn">Propose fixes</button>' : '') +
+      '<button type="button" class="btn btn-outline btn-sm" id="fcRunBtn">Run check again</button></div>';
+  }
+  body += '<div class="callout critical fcp-error" id="fcPanelError" role="alert" hidden><div class="c-body" id="fcPanelErrorText"></div></div>';
+  panel.innerHTML = head + body;
+  articleEl.parentNode.insertBefore(panel, articleEl);
+
+  var runBtn = panel.querySelector('#fcRunBtn');
+  if (runBtn) runBtn.addEventListener('click', function() { runFactCheckAgain(item.id); });
+  var fixBtn = panel.querySelector('#fcFixBtn');
+  if (fixBtn) fixBtn.addEventListener('click', function() { proposeFactCheckFix(item.id); });
+  // A proposal from an earlier visit is still waiting: show it for review.
+  if (canFix && loop === 'fix_proposed') viewFactCheckProposal(item.id);
+
+  // A hint only: if the article changed after the check, say so and show "not checked".
+  if (full) {
+    factCheckStaleReason(item, fcSha256Hex).then(function(reason) {
+      if (!reason || document.getElementById('factCheckPanel') !== panel) return;
+      var st = factCheckBadgeState(fc, true);
+      panel.className = 'fc-' + st.state;
+      var badgeEl = panel.querySelector('.fc-badge');
+      if (badgeEl) { badgeEl.className = 'fc-badge fc-' + st.state; badgeEl.textContent = 'Fact check: ' + st.label; badgeEl.title = st.title; }
+      var stale = panel.querySelector('.fcp-stale');
+      var staleText = stale && stale.querySelector('.c-body');
+      if (stale && staleText) {
+        staleText.textContent = FACT_CHECK_REASON_TEXT[reason] || 'The article changed after the fact check. Run the fact check again.';
+        stale.hidden = false;
+      }
+    }).catch(function() {});
+  }
+}
+
+// "Run check again": POST /api/content/:id/fact-check with { force: true }. Without force the
+// server sends back a stored report and makes no new check.
+async function runFactCheckAgain(id) {
+  var btn = document.getElementById('fcRunBtn');
+  var box = document.getElementById('fcPanelError');
+  var txt = document.getElementById('fcPanelErrorText');
+  function fail(msg) {
+    if (txt) txt.textContent = msg;
+    if (box) box.hidden = false;
+    if (btn) { btn.disabled = false; btn.textContent = 'Run check again'; }
+  }
+  if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
+  if (box) box.hidden = true;
+  try {
+    var r = await fetch('/api/content/' + encodeURIComponent(id) + '/fact-check', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify({ force: true }),
+    });
+    var data = await r.json().catch(function() { return null; });
+    if (!r.ok || !data || !data.report) {
+      if (r.status === 401 || r.status === 403) handleAuthFailure(r.status, 'run the fact check');
+      fail(describeFactCheckRunError(r.status, data));
+      return;
+    }
+    // Read the item again, so the panel shows what is stored.
+    var item = null;
+    try {
+      var ir = await fetch('/api/content/' + encodeURIComponent(id), { credentials: 'same-origin' });
+      if (ir.ok) item = await ir.json();
+    } catch (e) {}
+    if (!item) item = Object.assign({}, _fcItem, { factCheck: data.report });
+    try { contentCache.refresh().catch(function() {}); } catch (e) {}
+    if (currentContentId === id) renderFactCheckPanel(item);
+  } catch (e) {
+    fail('The fact check did not run. Check your connection and try again.');
+  }
+}
+
+// ── Fact check fixes: the model proposes, a person approves, the server applies ──
+// POST /api/content/:id/fact-check-correct. Nothing is written to the article until "Apply fixes".
+function _fcShowError(msg) {
+  var box = document.getElementById('fcPanelError');
+  var txt = document.getElementById('fcPanelErrorText');
+  if (txt) txt.textContent = msg;
+  if (box) box.hidden = !msg;
+}
+
+async function _fcFixPost(id, payload) {
+  var r = await fetch('/api/content/' + encodeURIComponent(id) + '/fact-check-correct', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+    body: JSON.stringify(payload),
+  });
+  var data = await r.json().catch(function() { return null; });
+  if (r.status === 401 || r.status === 403) handleAuthFailure(r.status, 'change the fact check');
+  return { r: r, data: data };
+}
+
+async function proposeFactCheckFix(id) {
+  var btn = document.getElementById('fcFixBtn');
+  _fcShowError('');
+  if (btn) { btn.disabled = true; btn.textContent = 'Preparing fixes… this can take a few minutes'; }
+  try {
+    var out = await _fcFixPost(id, { action: 'propose' });
+    if (!out.r.ok || !out.data) { _fcShowError(describeFactCheckFixError(out.r.status, out.data)); return; }
+    if (out.data.blocked || !out.data.proposal) {
+      // No proposal was saved. The history has the entry, so draw the panel again, then say why.
+      if (currentContentId === id) await viewArticleFromPipeline(id);
+      var stillOpen = factCheckOpenText(out.data.open);
+      _fcShowError('No fix could be proposed' + (out.data.reason ? ': ' + String(out.data.reason) : '') + '.' + (stillOpen ? ' ' + stillOpen : '') + ' Edit the article by hand, then run the check again.');
+      return;
+    }
+    renderFactCheckProposal(id, out.data.proposal);
+  } catch (e) {
+    _fcShowError('The fix did not work. Check your connection and try again.');
+  } finally {
+    var again = document.getElementById('fcFixBtn');
+    if (again) { again.disabled = false; again.textContent = 'Propose fixes'; }
+  }
+}
+
+// A proposal from an earlier visit: ask the server for it again. A miss is silent (it expired).
+async function viewFactCheckProposal(id) {
+  try {
+    var out = await _fcFixPost(id, { action: 'view' });
+    if (out.r.ok && out.data && out.data.proposal && currentContentId === id) renderFactCheckProposal(id, out.data.proposal);
+  } catch (e) {}
+}
+
+function renderFactCheckProposal(id, p) {
+  var host = document.getElementById('fcFixReview');
+  if (!host || !p || !Array.isArray(p.edits)) return;
+  var removals = Number.isInteger(p.removals) ? p.removals : 0;
+  var exp = p.expiresAt ? new Date(p.expiresAt) : null;
+  host.innerHTML =
+    '<div class="fcp-subhead">Proposed fixes (' + p.edits.length + ')</div>' +
+    '<p class="fcp-meta">Nothing has changed in the article yet.' + (exp && !isNaN(exp.getTime()) ? ' This proposal expires ' + escapeHtml(exp.toLocaleString('en-GB')) + '.' : '') + '</p>' +
+    p.edits.map(function(e, n) { return _fcEditHtml(e, n, true); }).join('') +
+    '<label class="fcp-confirm"><input type="checkbox" id="fcFixRead"> I read every edit above.</label>' +
+    (removals ? '<label class="fcp-confirm"><input type="checkbox" id="fcFixRemovals"> I approve the removal of ' + removals + ' sentence' + (removals === 1 ? '' : 's') + '.</label>' : '') +
+    '<div class="fcp-actions"><button type="button" class="btn btn-navy btn-sm" id="fcFixApply" disabled>Apply fixes</button>' +
+    '<button type="button" class="btn btn-outline btn-sm" id="fcFixReject">Reject</button></div>';
+  var read = host.querySelector('#fcFixRead');
+  var rem = host.querySelector('#fcFixRemovals');
+  var apply = host.querySelector('#fcFixApply');
+  var sync = function() { apply.disabled = !(read.checked && (!removals || (rem && rem.checked))); };
+  read.addEventListener('change', sync);
+  if (rem) rem.addEventListener('change', sync);
+  apply.addEventListener('click', function() { applyFactCheckFix(id, removals); });
+  host.querySelector('#fcFixReject').addEventListener('click', function() { rejectFactCheckFix(id); });
+}
+
+async function applyFactCheckFix(id, removals) {
+  var apply = document.getElementById('fcFixApply');
+  _fcShowError('');
+  if (apply) { apply.disabled = true; apply.textContent = 'Applying…'; }
+  try {
+    var payload = { action: 'apply', confirm: true };
+    if (removals) payload.confirmRemovals = true;
+    var out = await _fcFixPost(id, payload);
+    if (!out.r.ok || !out.data || !out.data.applied) {
+      _fcShowError(describeFactCheckFixError(out.r.status, out.data));
+      if (apply) { apply.disabled = false; apply.textContent = 'Apply fixes'; }
+      return;
+    }
+    // The fix is written and its proposal is gone. Take the review block away now, so no button
+    // is left that could be pressed again.
+    var review = document.getElementById('fcFixReview');
+    // The re-check reads the text only. The hero result of the old report is kept, so the report can
+    // still be blocked on the image. Say so, and do not claim a pass.
+    var doneText = factCheckFixDoneText(out.data.report);
+    if (review) review.innerHTML = '<p class="fcp-reason">' + escapeHtml(doneText) + '</p>';
+    try { contentCache.refresh().catch(function() {}); } catch (e) {}
+    showToast(doneText, false);
+    // Load the article again: the title and the text changed.
+    try {
+      if (currentContentId === id) await viewArticleFromPipeline(id);
+    } catch (e) {
+      _fcShowError('The fixes were applied, but the page could not reload. Reload the page to see the new text.');
+    }
+  } catch (e) {
+    _fcShowError('The fix did not work. Check your connection and try again.');
+    if (apply) { apply.disabled = false; apply.textContent = 'Apply fixes'; }
+  }
+}
+
+async function rejectFactCheckFix(id) {
+  _fcShowError('');
+  try {
+    var out = await _fcFixPost(id, { action: 'reject' });
+    if (!out.r.ok && out.r.status !== 404) { _fcShowError(describeFactCheckFixError(out.r.status, out.data)); return; }
+    if (currentContentId === id) await viewArticleFromPipeline(id);
+  } catch (e) {
+    _fcShowError('The fix did not work. Check your connection and try again.');
+  }
+}
+
 async function _ahResolveComment(articleId, rcIndex, isCurrentlyResolved) {
   const action = isCurrentlyResolved ? 'unresolve' : 'resolve';
   try {
@@ -15148,10 +15914,12 @@ async function _ahDeleteComment(articleId, rcIndex) {
 // ═══════════════════════════════════════════════════════════
 //  FORMATTING HELPERS
 // ═══════════════════════════════════════════════════════════
-// Category prefixes (e.g. "Gastro Living: ", "Clinical Review: ") are no longer
-// wanted on article titles. Strip any known prefix wherever a title/H1 is derived
-// or rendered, so prompts that still emit one don't leak it into the UI or WP.
-const CATEGORY_TITLE_PREFIX_RE = /^(clinical review|gastro living|gastro health news|op[-\s]?ed|white paper|infographic)\s*:\s*/i;
+// Category prefixes (e.g. "Gastro Living: ", "Clinical Review: ", "Vance Health
+// News: ") are no longer wanted on article titles. Strip any known prefix wherever
+// a title/H1 is derived or rendered, so prompts that still emit one don't leak it
+// into the UI or WP. The brand word is optional and interchangeable
+// (gastro/vance/ibd): rebrands leave older KV-saved prompts asking for the old label.
+const CATEGORY_TITLE_PREFIX_RE = /^(?:(?:vance|gastro|ibd)\s+(?:living|health(?:care)?\s+news)|clinical review|health(?:care)?\s+news|industry news|op[-\s]?ed|white paper|infographic)\s*:\s*/i;
 function stripCategoryTitlePrefix(s) {
   return s == null ? s : String(s).replace(CATEGORY_TITLE_PREFIX_RE, '').trim();
 }
@@ -15538,13 +16306,17 @@ async function approveDirect(contentId) {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: 'approved' })
     });
+    if (handleAuthFailure(r.status, 'approve')) {
+      if (btn) { btn.disabled = false; btn.textContent = 'Approve'; }
+      return;
+    }
     const data = await r.json();
     if (r.ok) {
       const idx = publishingQueue.findIndex(q => q.id === contentId);
       if (idx >= 0) publishingQueue[idx] = { ...publishingQueue[idx], ...data };
       loadPipeline();
     } else {
-      alert('Approve failed: ' + (data.error || r.statusText));
+      if (!surfaceFactCheckRefusal(r.status, data)) alert('Approve failed: ' + (data.error || r.statusText));
       if (btn) { btn.disabled = false; btn.textContent = 'Approve'; }
     }
   } catch(e) {
@@ -15579,6 +16351,7 @@ async function queueCurrentForPublishing() {
       n = (n || '').trim();
       return n ? { promptName: n } : {};
     })(),
+    source: manualSourcePacket(),
   });
   if (created) {
     currentContentId = created.id;
@@ -15839,7 +16612,7 @@ function updateModelSelectForCategory(catId) {
 const BUILTIN_CATEGORY_META = {
   'clinical-reviews': { description: 'Structured, objective summaries of published clinical trials for physician audiences', sources: ['single'], wpCategorySlug: 'content-clinical-reviews', icon: '🔬' },
   'industry-news':    { description: 'Latest healthcare industry news, trends and developments', sources: ['links', 'paste'], wpCategorySlug: 'content-health-news', icon: '📰' },
-  'op-eds':           { description: 'Expert opinions and editorials on healthcare topics', sources: ['multiple'], wpCategorySlug: 'content-expert-opinions', icon: '💡' },
+  'op-eds':           { description: 'Expert opinions and editorials on healthcare topics', sources: ['multiple'], wpCategorySlug: 'gastro-editorials', icon: '💡' },
   'white-papers':     { description: 'Comprehensive research and position papers', sources: ['multiple'], wpCategorySlug: 'content-white-papers', icon: '📄' },
   'infographics':     { description: 'Visual content and data summaries', sources: ['single'], wpCategorySlug: 'content-infographic', icon: '📊' },
   'ibd-living':       { description: 'Patient-focused content for people living with GI conditions (IBD, IBS and related)', sources: ['links', 'paste'], wpCategorySlug: 'content-gastro-living', icon: '🫀' },
@@ -18570,7 +19343,7 @@ async function viewCategoryArticles(catId) {
   if (sortSel) sortSel.value = 'newest';
 
   try {
-    const r = await fetch('/api/content', { credentials: 'same-origin' });
+    const r = await fetch('/api/content?slim=1', { credentials: 'same-origin' });
     const all = r.ok ? await r.json() : [];
     _catArticlesCache = {
       catId,
@@ -18722,13 +19495,22 @@ async function reviewPopupApprove(contentId, btn) {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: 'approved' }),
     });
+    if (handleAuthFailure(r.status, 'approve')) {
+      if (btn) { btn.disabled = false; btn.textContent = '✓ Approve'; }
+      return;
+    }
     const d = await r.json();
-    if (!r.ok) throw new Error(d.error || r.statusText);
+    if (!r.ok) {
+      const refused = surfaceFactCheckRefusal(r.status, d);
+      const err = new Error(d.error || r.statusText);
+      err.shown = refused;
+      throw err;
+    }
     if (btn) { btn.textContent = '✓ Approved'; btn.style.opacity = '0.7'; }
     if (typeof showToast === 'function') showToast('Approved');
     loadReviewTasks();
   } catch (e) {
-    alert('Approve failed: ' + e.message);
+    if (!e.shown) alert('Approve failed: ' + e.message);
     if (btn) { btn.disabled = false; btn.textContent = '✓ Approve'; }
   }
 }
@@ -18913,7 +19695,7 @@ function loadDashboard() {
   fetch('/api/automation/rules').then(function(r) { return r.ok ? r.json() : []; }).then(function(rules) {
     var list = Array.isArray(rules) ? rules : [];
     var el = document.getElementById('metricAutomations');
-    if (el) el.textContent = list.length;
+    if (el) el.textContent = list.filter(function(r) { return !r.archived; }).length;
   }).catch(function() {});
 
   // Load review-tasks panel (replaces former automation sequences widget)
@@ -19116,7 +19898,7 @@ const STATUS_COLS = [
 const CATEGORY_LABELS = {
   'clinical-reviews': 'Clinical Review',
   'industry-news':    'Industry News',
-  'op-eds':           'Op-Ed',
+  'op-eds':           'Editorial',
   'white-papers':     'White Paper',
   'infographics':     'Infographic',
   'ibd-living':       'Gastro Living',
@@ -19194,6 +19976,74 @@ function pipelineNewArticle(catId) {
   switchCategory(catId);
 }
 
+// PIPELINE-ARCHIVE-BEGIN  (pure: no DOM, no fetch. lib/pipeline-archive-ui.test.js runs this block.)
+// What the board shows for a category filter and the "Show archived" switch. `published` is the
+// list that "Archive all" acts on: only what the user can see in the Published column.
+// Only a published post counts as archived, so a draft can never be hidden by an old flag.
+function pipelineBoardItems(items, catFilter, showArchived, columnIds) {
+  const isArchived = i => i.status === 'published' && !!i.archived;
+  const onBoard = items.filter(i => columnIds.includes(i.status) &&
+    (catFilter === 'all' || i.category === catFilter));
+  return {
+    shown: onBoard.filter(i => showArchived || !isArchived(i)),
+    archivedCount: onBoard.filter(isArchived).length,
+    published: onBoard.filter(i => i.status === 'published' && !i.archived),
+  };
+}
+
+// One sentence for the result of POST /api/content/archive.
+function archiveResultText(r) {
+  const n = (r.changed || []).length;
+  const left = (r.failed || []).length + (r.missing || []).length + (r.skipped || []).length;
+  return n + ' post' + (n === 1 ? '' : 's') + (r.archived ? ' archived' : ' restored to the Pipeline') +
+    (left ? '. ' + left + ' could not be ' + (r.archived ? 'archived' : 'restored') + '.' : '');
+}
+// PIPELINE-ARCHIVE-END
+
+let _showArchivedPosts = false;
+
+function togglePipelineArchived() {
+  _showArchivedPosts = !_showArchivedPosts;
+  if (contentCache.list) renderPipeline(contentCache.list); else loadPipeline();
+}
+
+// Archived posts stay published and live. They only leave this board.
+async function setPostsArchived(ids, archived) {
+  if (!ids.length) return;
+  let out = null;
+  if (ids.length > 1) showToast((archived ? 'Archiving ' : 'Restoring ') + ids.length + ' posts…');
+  try {
+    const r = await fetch('/api/content/archive', {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: ids, archived: archived }),
+    });
+    if (r.status === 401 || r.status === 403) { toastAuthFailure(r.status, archived ? 'archive posts' : 'restore posts'); return; }
+    if (r.ok) out = await r.json();
+  } catch (e) { /* handled below */ }
+  // A refresh that was already running can hold the state from before this save.
+  if (contentCache.inflight) await contentCache.inflight;
+  loadPipeline();
+  showToast(out ? archiveResultText(out) : 'The posts could not be ' + (archived ? 'archived' : 'restored') + '. Try again.');
+}
+
+function archiveAllPublished() {
+  const ids = pipelineBoardItems(contentCache.list || [], getPipelineCatFilter(), false, STATUS_COLS.map(c => c.id))
+    .published.map(i => i.id);
+  if (!ids.length) return;
+  if (!confirm('Archive ' + ids.length + ' published post(s)? They stay live on WordPress. You can restore them with "Show archived".')) return;
+  setPostsArchived(ids, true);
+}
+
+function archiveAllButtonHtml(col, count) {
+  if (col.id !== 'published' || !count || !isContentPlus()) return '';
+  return '<button class="btn btn-outline btn-xs" onclick="event.stopPropagation();archiveAllPublished()" title="Take these posts off the board. They stay live on WordPress.">Archive all</button>';
+}
+
+function archivePostButtonHtml(item, size) {
+  if (item.status !== 'published' || !isContentPlus()) return '';
+  return `<button class="btn btn-outline ${size}" onclick="setPostsArchived(['${item.id}'], ${!item.archived})" title="${item.archived ? 'Put this post back on the board' : 'Take this post off the board. It stays live on WordPress.'}">${item.archived ? 'Restore' : 'Archive'}</button>`;
+}
+
 async function loadPipeline() {
   // Restore active layout button
   const layout = getPipelineLayout();
@@ -19215,7 +20065,12 @@ function renderPipeline(items) {
   const layout = getPipelineLayout();
   syncPipelineCatFilterOptions(items);
   const catFilter = getPipelineCatFilter();
-  const shown = catFilter === 'all' ? items : items.filter(item => item.category === catFilter);
+  const { shown, archivedCount, published } = pipelineBoardItems(items, catFilter, _showArchivedPosts, STATUS_COLS.map(c => c.id));
+  const archivedToggle = document.getElementById('pipelineArchivedToggle');
+  if (archivedToggle) {
+    archivedToggle.style.display = archivedCount ? '' : 'none';
+    archivedToggle.textContent = _showArchivedPosts ? 'Hide archived' : 'Show archived (' + archivedCount + ')';
+  }
   const cols = {};
   STATUS_COLS.forEach(c => { cols[c.id] = []; });
   shown.forEach(item => {
@@ -19236,6 +20091,7 @@ function renderPipeline(items) {
       return `<div class="pipeline-list-group" id="plg-${col.id}">
         <div class="${col.cls} pipeline-list-group-hdr" onclick="togglePipelineListGroup('${col.id}')">
           <span class="pipeline-list-group-hdr-label">${col.label}</span>
+          ${archiveAllButtonHtml(col, published.length)}
           <span class="pipeline-list-group-hdr-count">${groupItems.length}</span>
           <svg class="pipeline-list-group-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:12px;height:12px;flex-shrink:0;"><polyline points="6 9 12 15 18 9"/></svg>
         </div>
@@ -19255,6 +20111,7 @@ function renderPipeline(items) {
       <div class="pipeline-col">
         <div class="pipeline-col-header ${col.cls}">
           <span class="pipeline-col-label">${col.label}</span>
+          ${archiveAllButtonHtml(col, published.length)}
           <span class="pipeline-col-count">${cols[col.id].length}</span>
         </div>
         <div class="pipeline-col-body">
@@ -19262,7 +20119,7 @@ function renderPipeline(items) {
         </div>
       </div>
     `).join('')
-      : '<div class="pipeline-empty" style="width:100%;padding:3rem;">No articles in the pipeline yet.</div>';
+      : '<div class="pipeline-empty" style="width:100%;padding:3rem;">No articles in the pipeline.</div>';
   }
 }
 
@@ -19323,10 +20180,11 @@ function renderListRow(item) {
     <input type="checkbox" class="pipeline-bulk-cb" ${checked} onchange="togglePipelineSelect('${item.id}', this.checked)" style="margin-right:8px;flex-shrink:0;cursor:pointer;" />
     <span class="pipeline-list-cat">${escapeHtml(catLabel)}</span>
     <span class="pipeline-list-title" title="${escapeHtml(item.title || '')}">${escapeHtml(item.title || 'Untitled')}${ruleSuffix}</span>
+    ${factCheckBadgeHtml(item)}
     <span class="pipeline-list-date">${dateStr}</span>
     <div class="pipeline-list-actions">
       <button class="btn btn-outline btn-xs" onclick="viewArticleFromPipeline('${item.id}')">View Article</button>
-      <button class="btn-archive-sm" onclick="archivePipelineItem('${item.id}')">Archive</button>
+      ${archivePostButtonHtml(item, 'btn-xs')}
       <button class="btn-trash-sm" onclick="movePipelineToTrash('${item.id}')">Trash</button>
     </div>
   </div>`;
@@ -19406,13 +20264,14 @@ function renderKanbanCard(item) {
       <button class="btn btn-orange btn-sm" onclick="publishNow('${item.id}')">Publish Now</button>`;
   } else if (item.status === 'published') {
     const pubDate = item.publishedAt ? new Date(item.publishedAt).toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric' }) : '';
-    badge = `<div class="kbadge kbadge-published">✓ Published</div>`;
+    badge = `<div class="kbadge kbadge-published">✓ Published${item.archived ? ' · Archived' : ''}</div>`;
     extra = item.wpPostUrl
       ? `<div class="kcard-service-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg> WordPress — ${pubDate}</div>`
       : '';
-    actions = item.wpPostUrl
-      ? `<button class="btn btn-outline btn-sm" onclick="window.open('${item.wpPostUrl}','_blank')">View on WordPress ↗</button>`
-      : '';
+    actions = (item.wpPostUrl
+      ? `<button class="btn btn-outline btn-sm" onclick="window.open('${item.wpPostUrl}','_blank')">View on WordPress ↗</button> `
+      : '') +
+      archivePostButtonHtml(item, 'btn-sm');
   } else if (item.status === 'rejected') {
     badge = `<div class="kbadge" style="background:rgba(231,76,60,0.12);color:#c0392b;border:1px solid rgba(231,76,60,0.3);">↩ Changes Requested</div>`;
     const comments = (item.rejectionComments || []);
@@ -19460,7 +20319,7 @@ function renderKanbanCard(item) {
       <span class="kcard-cat">${escapeHtml(catLabel)}</span>
       <div class="kcard-title">${escapeHtml(item.title || 'Untitled')}</div>
       ${ruleChip}
-      ${badge}
+      ${badge}${factCheckBadgeHtml(item)}
       ${extra}
       <div class="kcard-meta">
         <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg>${wordCount} words</span>
@@ -19474,10 +20333,6 @@ function renderKanbanCard(item) {
         ${actions}
       </div>
       <div class="kcard-trash-row">
-        <button class="btn-archive-sm" onclick="archivePipelineItem('${item.id}')">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:11px;height:11px;"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
-          Archive
-        </button>
         <button class="btn-trash-sm" onclick="movePipelineToTrash('${item.id}')">Move to Trash</button>
       </div>
     </div>`;
@@ -19757,12 +20612,17 @@ async function sendForReview(contentId, urgent = false, reviewerIdsOverride = nu
       body: JSON.stringify({ contentId, requireAllApprovals: requireAll, urgent, reviewerIds }),
     });
     const data = await r.json();
-    if (!r.ok) throw new Error(data.error || r.statusText);
+    if (!r.ok) {
+      const refused = surfaceFactCheckRefusal(r.status, data);
+      const err = new Error(data.error || r.statusText);
+      err.shown = refused;
+      throw err;
+    }
     showAlert('generateAlert', `${urgent ? '⚠ URGENT reminder' : '✉ Review request'} sent to ${data.sent} reviewer${data.sent !== 1 ? 's' : ''}`, 'success');
     setTimeout(() => loadPipeline(), 600);
     setTimeout(() => loadReviewRequestCard(), 800);
   } catch (err) {
-    alert('Failed to send review: ' + err.message);
+    if (!err.shown) alert('Failed to send review: ' + err.message);
     if (btn) { btn.disabled = false; btn.textContent = 'Send for Review'; }
   }
 }
@@ -19826,6 +20686,8 @@ async function saveArticleEdits(replace) {
       // Re-apply reviewer highlights to the freshly-rendered body (so marks
       // return after editing), and offer a before/after view of the edit.
       if (typeof applyArticleHighlights === 'function') applyArticleHighlights(data);
+      // The edit changed the body, so the stored fact check may now be out of date.
+      if (typeof renderFactCheckPanel === 'function') renderFactCheckPanel(data);
       _lastEditDiff = { before: prevBody, after: newText, title: ((document.getElementById('articleTitleDisplay') || {}).textContent) || 'Article' };
       const alertEl = document.getElementById('generateAlert');
       if (alertEl) {
@@ -20563,7 +21425,12 @@ async function publishNow(contentId) {
       body: JSON.stringify({ contentId, fallbackHeroImageUrl }),
     });
     const data = await r.json();
-    if (!r.ok) throw new Error(data.error || r.statusText);
+    if (!r.ok) {
+      const refused = surfaceFactCheckRefusal(r.status, data);
+      const err = new Error(data.error || r.statusText);
+      err.shown = refused;
+      throw err;
+    }
 
     const publishedAt = new Date().toISOString();
     const existingChannels = (item && item.publishedChannels) || [];
@@ -20596,7 +21463,7 @@ async function publishNow(contentId) {
     );
     setTimeout(function() { loadPipeline(); }, 800);
   } catch (err) {
-    alert('Publish failed: ' + err.message);
+    if (!err.shown) alert('Publish failed: ' + err.message);
   }
 }
 
@@ -20611,16 +21478,6 @@ async function movePipelineToTrash(contentId) {
   await contentApi.update(contentId, { status: 'trash' });
   loadPipeline();
   showToast('Moved to trash — restore from Library');
-  updateTrashBadge();
-}
-
-// Same underlying status ('trash') as movePipelineToTrash — the Library and
-// Trash page already display that status as "Archived". This gives a second,
-// non-destructive-sounding entry point next to Trash for the same action.
-async function archivePipelineItem(contentId) {
-  await contentApi.update(contentId, { status: 'trash' });
-  loadPipeline();
-  showToast('Archived — view in Trash / Library');
   updateTrashBadge();
 }
 
@@ -20690,7 +21547,12 @@ async function confirmSchedule() {
       body: JSON.stringify({ contentId: _schedContentId, scheduledAt: new Date(scheduledAt).toISOString() }),
     });
     const data = await r.json();
-    if (!r.ok) throw new Error(data.error || r.statusText);
+    if (!r.ok) {
+      const refused = surfaceFactCheckRefusal(r.status, data);
+      const err = new Error(data.error || r.statusText);
+      err.shown = refused;
+      throw err;
+    }
 
     // Sync to Google Calendar if toggled on
     if (_schedGcalOn) {
@@ -20705,7 +21567,7 @@ async function confirmSchedule() {
     showAlert('generateAlert', '📅 Post scheduled successfully', 'success');
     setTimeout(() => loadPipeline(), 600);
   } catch (err) {
-    alert('Scheduling failed: ' + err.message);
+    if (!err.shown) alert('Scheduling failed: ' + err.message);
     confirmBtn.disabled = false; confirmBtn.innerHTML = orig;
   }
 }
@@ -22389,6 +23251,7 @@ async function viewTrashedArticle(id, type, catId) {
     } catch(e) {}
     if (!item) return;
     rawArticleText = item.body || '';
+    generatedSource = null;
     document.getElementById('articleContent').innerHTML = formatArticleHTML(rawArticleText);
     document.getElementById('articleOutput').classList.add('visible');
     document.getElementById('emptyState').style.display = 'none';
@@ -22399,6 +23262,7 @@ async function viewTrashedArticle(id, type, catId) {
     const r = cat.reviews.find(x => x.id === id);
     if (!r) return;
     rawArticleText = r.text;
+    generatedSource = null;
     document.getElementById('articleContent').innerHTML = formatArticleHTML(r.text);
     document.getElementById('articleOutput').classList.add('visible');
     document.getElementById('emptyState').style.display = 'none';

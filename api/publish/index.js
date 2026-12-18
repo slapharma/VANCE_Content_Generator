@@ -1,7 +1,8 @@
 import { kv } from '../../lib/kv.js';
 import { resolveOrCreateWpCategory, resolveOrCreateWpTags, parseTagList } from '../../lib/wp-taxonomy.js';
-import { uploadImageUrlToWp } from '../../lib/social/wp-media.js';
+import { uploadImageUrlToWp, altFromTitle } from '../../lib/social/wp-media.js';
 import { carouselOnPublish } from '../../lib/social/carousel-on-publish.js';
+import { assertFactChecked } from '../../lib/factcheck/enforce.js';
 
 // Map app category IDs → WordPress category slugs. Mirrors BUILTIN_CATEGORY_META in index.html.
 // Acts as the *parent* category when a content item arrives with a sub-category
@@ -11,7 +12,7 @@ import { carouselOnPublish } from '../../lib/social/carousel-on-publish.js';
 const CATEGORY_SLUG_MAP = {
   'industry-news':    'content-health-news',
   'clinical-reviews': 'content-clinical-reviews',
-  'op-eds':           'content-expert-opinions',
+  'op-eds':           'gastro-editorials',
   'white-papers':     'content-white-papers',
   'infographics':     'content-infographic',
   'ibd-living':       'content-gastro-living',
@@ -47,6 +48,9 @@ async function uploadHeroImageToWp(imageUrl, postTitle, siteUrl, authHeader, cre
     title: postTitle || 'hero',
     siteUrl,
     authHeader,
+    // Every hero gets alt text. It used to come only from the stock-photo credit,
+    // so AI-generated and category-fallback heroes were published with none.
+    alt: altFromTitle(stripCategoryTitlePrefix(postTitle)),
     credit,
     suffix: 'hero',
     logPrefix: 'publish',
@@ -62,7 +66,7 @@ async function uploadHeroImageToWp(imageUrl, postTitle, siteUrl, authHeader, cre
 // Category prefixes (e.g. "Gastro Living: ", "Clinical Review: ") are no longer
 // wanted on article titles. Strip any known prefix from the WP post title and the
 // body's title H1 so legacy/saved items and prompt-emitted prefixes don't leak through.
-const CATEGORY_TITLE_PREFIX_RE = /^(clinical review|gastro living|gastro health news|op[-\s]?ed|white paper|infographic)\s*:\s*/i;
+const CATEGORY_TITLE_PREFIX_RE = /^(?:(?:vance|gastro|ibd)\s+(?:living|health(?:care)?\s+news)|clinical review|health(?:care)?\s+news|industry news|op[-\s]?ed|white paper|infographic)\s*:\s*/i;
 function stripCategoryTitlePrefix(s) {
   return s == null ? s : String(s).replace(CATEGORY_TITLE_PREFIX_RE, '').trim();
 }
@@ -410,7 +414,8 @@ async function defer(promise) {
   }
 }
 
-export default async function handler(req, res) {
+// The second argument is for tests only: Vercel calls handler(req, res).
+export default async function handler(req, res, { publisher = publishToWordPress, afterPublish = carouselOnPublish } = {}) {
   if (req.method !== 'POST') return res.status(405).end();
 
   const { contentId, fallbackHeroImageUrl } = req.body;
@@ -422,9 +427,20 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Content must be approved or scheduled to publish' });
   }
 
+  // Fact-check gate (Phase 5a): the last stop, before the WordPress call. Every way to publish
+  // (the manual button, auto-publish, approval, the scheduled sweep) comes through here. In 'off'
+  // and 'shadow' mode it never refuses.
+  const gate = await assertFactChecked(item, { target: 'published' });
+  if (!gate.ok) return res.status(409).json({ error: 'fact_check_required', reason: gate.reason });
+  // The hero check covers the image stored on the item. A fallback image that the caller sends for
+  // an item with no image of its own was never checked, so in enforce mode it is not accepted.
+  if (gate.enforced && !item.heroImageUrl && fallbackHeroImageUrl) {
+    return res.status(409).json({ error: 'fact_check_required', reason: 'hero_unchecked_fallback' });
+  }
+
   let wpPost;
   try {
-    wpPost = await publishToWordPress(item, { fallbackHeroImageUrl });
+    wpPost = await publisher(item, { fallbackHeroImageUrl });
   } catch (err) {
     return res.status(502).json({ error: err.message });
   }
@@ -454,7 +470,7 @@ export default async function handler(req, res) {
   // choke point shared by auto-publish, approve-on-review, the scheduled cron
   // sweep and the manual button, so all four now behave identically. Non-fatal
   // and non-blocking — see carouselOnPublish, which never throws.
-  await defer(carouselOnPublish(updated));
+  await defer(afterPublish(updated));
 
   return res.json({
     wpPostId: wpPost.id,

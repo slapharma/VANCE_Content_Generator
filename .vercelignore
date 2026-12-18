@@ -3,6 +3,17 @@ docs/*.md
 docs/*.html
 docs/superpowers/
 
+# Operator CLI scripts are never imported by api/ or lib/, and Vercel serves
+# every non-api file statically: several of them have carried the live KV
+# token, and the prompt scrubber writes full KV backups into the repo root.
+scripts/
+*-backup-*.json
+
+# Fact-check golden set: copies of article text (the wrong versions too),
+# source records and hero images. Test data only, and Vercel would serve it
+# by URL. No runtime code may read this folder.
+lib/factcheck/fixtures/
+
 # Individual automation handlers — excluded from Vercel function count.
 # They are imported by api/automation/[...slug].js at runtime (bundled together).
 api/automation/approve.js

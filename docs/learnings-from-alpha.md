@@ -613,6 +613,18 @@ The "Implication for Beta" field is the key one — it forces the entry to be us
 - **Implication for Beta**: Beta inherits all three layers and multi-tenancy makes each worse. A platform-level prompt improvement silently fails to reach any tenant rule saved against a preset, so "we fixed the house prompt" is not a statement anyone can make truthfully — and on Beta there is no single operator who can spot the drift. Three concrete carries: (a) **stop snapshotting** — persist the preset *reference* (`promptName`/id) and resolve the text at run time, keeping the snapshot only as an explicit "pin this version" opt-in; (b) if snapshots stay, the tenant-facing rule UI must show *which* version a rule is pinned to and offer a one-click refresh, because today the divergence is invisible; (c) make the duplicated constant single-sourced (`index.html` should import the same module `run.js` uses, or a test should assert byte-equality) — the two copies have already drifted here.
 - **Tag**: #prompts #kv #automation #wizard
 
+---
+
+## 2026-08-31 — The brand-coupled prefix regex failed exactly as predicted, and the rebrand is what fired it
+
+- **Context**: "Remove the 'VANCE HEALTH NEWS:' article title prefix from new automations." No such string exists anywhere in the repo — the hardcoded Industry News prompt mandates `Gastro Health News: `. The 2026-07-?? entry on the title-prefix sanitizer had already flagged the risk: "The known-prefix regex is brand-coupled ... in a multi-brand/tenant world the prefix set must be per-tenant or the sanitizer will miss renamed prefixes."
+- **Finding**: It didn't take multi-tenancy to break it — a *single-tenant rebrand* was enough, and the failure is self-inflicted by prompt incoherence. The Gastro Health Hub → Vance Health Hub rename left the news prompt saying "you write for **Vance** Health Hub" three paragraphs above "the headline must start with **Gastro** Health News:". The model reconciled the contradiction the sensible way and emitted `Vance Health News:`, which the sanitizer — matching the literal old brand — passed straight through to the UI, KV and WordPress. **The lesson generalises past this bug: any sanitizer that strips a string the prompt elsewhere demands is a two-part mechanism whose halves must be renamed together, and a rebrand touches one half.** The safe shape is a regex whose brand token is optional and interchangeable (`(?:vance|gastro|ibd)\s+`), so it survives the *next* rename too; that is what landed in all three copies (`index.html`, `api/publish/index.js`, `run.js`).
+- **Also**: the three-layer drift documented in the previous entry held exactly. 4 of 9 rules carry a pinned snapshot; the three industry-news ones shared a byte-identical 9,913-char copy of the library preset "Daisy Prompt 16/07/26", which stated the mandate **twice** (an explicit "The headline must start with:" block, and again in a "Suggested structure" list) — a single-line fix would have missed one. Scrubbed 3 rule snapshots + 2 library presets, verified by read-back against a pre-write backup asserting unchanged rule names, enabled flags, top-level key sets and per-category prompt counts.
+- **Implication for Beta**: (a) Ship the brand-agnostic regex, not the literal list — on Beta the brand token should be derived from the tenant's own category labels, and a tenant renaming a category is the same trigger class as a rebrand. (b) **Prefer deleting the instruction over stripping the output.** The sanitizer exists only because the prompt asks for something we then undo; every tenant prompt that still mandates a prefix burns tokens and stays one rename away from defeating the stripper. Beta should lint saved tenant prompts for "title must start with"-shaped instructions at save time rather than accumulating removal regexes. (c) A test asserting the *stripper* and the *prompts* never disagree would have caught this at the rebrand commit; there is still no such test.
+- **Tag**: #prompts #kv #brand-identity #automation
+
+---
+
 ## 2026-09-28 — Industry News published uncategorised because the WP slug in code never existed on WP
 
 - **Context**: Automation-generated Industry News posts on vancehealthhub.co.uk went out with `categories: []`, so the theme labelled them "Latest". Recent Health News posts all show `modified` about two minutes after `date`: they were being re-categorised by hand after publish, which is why the problem looked "fixed" and then "returned".
@@ -620,3 +632,95 @@ The "Implication for Beta" field is the key one — it forces the entry to be us
 - **Fix**: slug corrected in both places. If a stored per-item `wpCategorySlug` override no longer resolves, publish now retries the default map slug before giving up. `api/publish/category-resolution.test.js` asserts the two maps agree and covers the fallback.
 - **Implication for Beta**: each tenant's WP category slugs are configuration that can drift out from under the code. Validate them against the tenant's `/wp-json/wp/v2/categories` when the tenant saves them. Also make a failed parent-category lookup visible in the UI instead of a server log line: an uncategorised post is a silent failure the operator only finds on the live site.
 - **Tag**: #publish #wordpress #automation
+
+---
+
+## 2026-10-21 — Every file outside api/ is public on the deploy, including scripts/ with the live KV token
+
+- **Context**: Housekeeping. Fetched production paths directly to compare live against main.
+- **Finding**: Vercel serves every non-`api/` file in the upload as a static asset, and deploys here are `npx vercel --prod` from the working directory. `https://vance-content.vercel.app/scripts/reset-content.mjs` and four sibling ops scripts returned the live read-write Upstash token (also in the public repo's history). `lib/*.js` is readable the same way. `.vercelignore` only listed tests, docs and handler files. When `.vercelignore` exists, the CLI does not fall back to `.gitignore`, so a gitignored local file such as a KV backup is still uploaded and served.
+- **Fix**: PR #29 added `scripts/` and `*-backup-*.json` to `.vercelignore` (nothing in `api/` or `lib/` imports `scripts/`). PR #28 moves the scripts onto env vars. The token itself still has to be rotated.
+- **Implication for Beta**: treat the deploy upload as public by default. Ship an allowlist-shaped `.vercelignore` (or an `outputDirectory`) so only `index.html`, its assets and `api/` go up. Never let a tenant's credentials or KV dumps sit in the repo root, and add a CI check that greps the deploy file list for token shapes.
+- **Tag**: #deploy #kv #security
+
+---
+
+## 2026-10-22 - Claude text calls go to Anthropic directly; OpenRouter stays for images and non-Claude models
+
+- **Context**: Anthropic API credits were added, and Claude calls (default `anthropic/claude-sonnet-5`) were moved off OpenRouter.
+- **Finding**: Swapping the key was not enough, because an Anthropic key does not work on OpenRouter's endpoint. All server text calls now go through `chatCompletion()` in `lib/llm-provider.js`. It sends `anthropic/...` slugs listed in `ANTHROPIC_MODEL_IDS` to the Anthropic SDK when `ANTHROPIC_API_KEY` is set, and returns an OpenRouter-shaped body so the fallback chains, usage pricing (keyed by OpenRouter slug) and A/B code did not change. Image generation cannot move, because Anthropic has no image models. Three details matter. Since 2026-10-21 the Anthropic API rejects `temperature`, so it is dropped on that path. Adaptive thinking can spend all of `max_tokens` and return no text, which is mapped to a 503 so the chain falls through. SDK retries are off and the timeout is 120 s, so one attempt plus a fallback fits inside the 300 s function limit.
+- **Implication for Beta**: keep one transport function per tenant rather than a `fetch` at each call site. Treat "provider key" and "model slug" as separate config: a tenant that has only an Anthropic key still needs OpenRouter for images and for the non-Claude fallbacks, so warn about it when a key is missing.
+- **Tag**: #llm #deploy
+
+---
+
+## 2026-10-22 - Upstash SCAN cursors overflow JS numbers, so scans silently stopped after one page
+
+- **Context**: Reconciling the stats on the Gastro Living rule "Blog Approved Titles_30th June 2026 (Final Prompt)". The dry run of `scripts/reconcile-gastro.mjs` counted 105 articles for the rule; the real figure was 138. Applying it would have written `articlesGenerated` down from 138 to 105.
+- **Finding**: The Upstash REST `/scan/<cursor>` endpoint returns the next cursor as a string holding a 64-bit integer (e.g. `"7817110130956121197"`). The script did `parseInt(j.result[0], 10)`, which rounds anything above `Number.MAX_SAFE_INTEGER`; the rounded cursor sent back on the next call returned an empty page with cursor 0, so the loop ended after the first page (300 of 390 `content:*` keys). Nothing errored. It only showed because the count disagreed with an independent scan that used `count=1000` and so fit in one page, which is also why the bug can hide: it only bites once a keyspace outgrows one SCAN page. The same pattern was in `dedup-content.mjs`, `check-dup-prose.mjs` and `reset-content.mjs`; in the last one a short scan means a "reset" quietly leaves records behind.
+- **Fix**: PRs #28 and #31. Cursors stay strings from `'0'` until the server returns `'0'`, a non-array `result` throws, scanned keys are deduped, and a failed GET throws rather than reading as a missing record. `--apply` in the reconcile script refuses to write if any record was unreadable, and re-reads the rule just before writing so a cron run during the scan is not overwritten.
+- **Implication for Beta**: every tenant gets its own `KV_PREFIX` keyspace, and per-tenant scans (stats, purges, exports) will cross the one-page threshold at different times, so this fails per tenant and silently. Put one shared `kvScanAll(pattern)` helper in `lib/kv.js` that keeps the cursor a string, and forbid ad hoc scan loops in scripts and handlers. Any script that writes counts derived from a scan should print the scanned key total next to its result, so an undercount is visible before `--apply`.
+- **Tag**: #kv #automation
+
+---
+
+## 2026-10-29 - Hero images: the page owns the fade and colour, the AI image owns only the picture
+
+- **Context**: Four PRs in two days on the AI hero prompt (#36 to #39). The Health Hub WordPress theme draws a per-category colour overlay and fade on the left of each hero, from Customizer settings. The prompt went from a baked-in navy-to-teal gradient, to per-category colours in the prompt, to "left 40% plain and neutral", to a soft fade, and finally to a full-bleed image with no fade.
+- **Finding**: Two things. (1) Image models take layout words literally. "All visual elements on the RIGHT 60%" plus "left 40% with no gradient and no objects" produced a hard vertical split with an empty grey panel. (2) Any fade or colour that the image paints doubles up with the page overlay, and goes stale when a category colour changes in the Customizer. The working split: the prompt asks for a scene that fills the frame edge to edge, subject weighted right, with "no fade, no gradient, no colour wash, no vignette, no empty area". The theme does all the fading and colouring. The `{neutralLeft}` token kept its name because saved KV templates already contain it; renaming it would leak the literal token into prompts.
+- **Implication for Beta**: per-tenant WordPress themes will each have their own overlay. Keep hero composition and colour out of the image prompt and in the tenant's theme, so a tenant can change brand colours without touching prompts. Do not rename template tokens once tenants have saved templates; add aliases.
+- **Tag**: #prompts #brand-identity
+
+---
+
+## 2026-11-13 - WP category renamed to "Editorials": the slug changed, and both slug maps had to follow
+
+- **Context**: The Health Hub WP term "Expert Opinions" (earlier "Op-Eds") was renamed "Editorials" and its slug changed from `content-expert-opinions` to `gastro-editorials` (term id 14 is unchanged). The app category id stays `op-eds`.
+- **Finding**: Publishing resolves the parent category by slug (`CATEGORY_SLUG_MAP` in `api/publish/index.js`, mirrored by `BUILTIN_CATEGORY_META` in `index.html`). A slug that is not on the site returns `[]`, the publish continues with no category, and WordPress then files the post under its default category. Nothing fails loudly. A WP rename that keeps the slug is safe; a slug change is the second occurrence of the `industry-news` drift. Not all live slugs use the `content-` prefix (`gastro-editorials`, `gastro-recipes`, `patient-handouts`), so do not derive a slug from a pattern: read `/wp-json/wp/v2/categories`.
+- **Implication for Beta**: per-tenant WP sites will rename terms freely. Store the WP term id beside the slug, or check every mapped slug against the tenant site on a schedule and alert when one returns `[]`.
+- **Tag**: #deploy #brand-identity
+
+---
+
+### 2026-12-01 — A status gate needs a test that searches the code for status writes, not a written list of writers
+
+- **Context**: A fact-check gate was added in front of every move of a content item to in review, approved, scheduled or published. The plan named five writers.
+- **Finding**: The code had more writers than the plan. One file on the plan's list also had a second branch that wrote a status with no gate call. A written list of writers goes out of date the first time someone adds a writer, and a reviewer cannot see a missing call from the list alone. A test that scans the source for status words and item writes, and fails on any file that is not in an allow-list, found the gaps. Every exempt file needs a written reason. The test checks only that the gate call text appears in a gated file, so a gate call on one branch passes while another branch writes. Per-branch coverage still needs a reviewer or a stronger check.
+- **Implication for Beta**: Beta adds tenant-facing status moves, and each new writer is another place where the gate can be skipped. Keep the source scan in CI with the allow-list. Add a check that the gate call comes before the write on every branch, not only that the call exists in the file.
+- **Tag**: #ship-pipeline #deploy
+
+---
+
+### 2026-12-01 — A mode switch that enforces needs its own store read, and that read must fail closed
+
+- **Context**: A fact-check mode key with three values (off, shadow, enforce) was first read through a helper that returns the permissive value when the store read fails. That is correct for a reporting mode.
+- **Finding**: The same helper reused for enforcement would let every item through while the store is down. The enforcing read returns the strict value on a read error. It also treats a set but unrecognised value as strict. Only an unset key gives the permissive default. The two readers sit side by side on purpose, and the helper's header comment warns against copying its fallback into enforcing code.
+- **Implication for Beta**: Each tenant's gate reads its own mode key. If the enforcing path reuses a reporting helper, one store outage fails open for every tenant at once, which is the same shared-store failure the 2026-06-29 entry describes. Give each enforcing path its own read, and test the read-error case with a store that throws.
+- **Tag**: #kv
+
+---
+
+### 2026-12-01 — A report-match check must cover every input that changes what the checks decide, not only the text hashes
+
+- **Context**: A stored check report is reused only while it still matches the item. The match covered the body and title hashes, and the image address for the hero check.
+- **Finding**: The category decides which rules the checks apply. A text-hash match alone accepts a report made under one category for an item that now has another. Any field that changes the outcome of a check belongs in the match, and a missing hash counts as a mismatch, never as a skip. Keep the list of compared fields next to the function that compares them, so a new input is added in the same change as the code that reads it.
+- **Implication for Beta**: Per-tenant rule sets, brand settings and category definitions all change what a check decides. Each one that a check reads belongs in the match, or a tenant can reuse a report that was made under other rules.
+- **Tag**: #kv #prompts
+
+---
+
+### 2026-12-01 — node --test with an unescaped [ in a path runs zero tests and exits 0
+
+- **Context**: Edge-case tests were added next to a route file whose name has brackets (`api/review/[token].js`). The test file was passed to `node --test` by its path.
+- **Finding**: `node --test` reads its arguments as globs. In a glob, `[` opens a character class, so `api/review/[token].edge.test.js` matches a file named like `api/review/t.edge.test.js`. No such file exists, so zero tests run and the exit code is 0, and a green exit reads as a pass. Escape the bracket as `[[]`. Read the test count in the run summary, not only the exit code.
+- **Implication for Beta**: Beta uses the same bracket naming for its route files, so every test command that names one of them needs the escape. Add a CI step that fails when the summary reports zero tests.
+- **Tag**: #routing
+
+---
+
+### 2026-12-16 — A slim response does not make the read slim
+
+- **Context**: The list screens call `GET /api/content?slim=1`. The response was small, so the list looked light. The server still read every full record from KV to build it. A full record can hold a hero image as base64. In December 2026, 600 records came to 207 MB, and each list request took 9 to 12 seconds before the first byte.
+- **Finding**: Payload size and read cost are different numbers. The slim form cut the bytes sent to the browser. It did not cut the bytes read from KV, so the wait stayed the same. Measure time to first byte against the response size and against the bytes read on the server. Two fixes work. Store the large field under its own key, so a list never reads it. Or keep a light copy of each record beside it, with a revision counter. The counter must rise in the same transaction as every write of the record. In this project `lib/kv.js` does that with `multi()`. The list reads the counter before it reads the full record, so a write in between leaves the copy stale. A stale copy is built again. It is never served as current.
+- **Implication for Beta**: Keep the record, its counter and its light copy under one tenant prefix. Do not let a tenant writer skip the wrapper. A direct write leaves the counter unchanged, and the list then serves the old copy. Measure the list read for each tenant at onboarding. A tenant with many media-heavy records feels this first.
+- **Tag**: #kv #ui
